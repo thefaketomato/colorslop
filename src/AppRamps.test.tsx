@@ -338,4 +338,27 @@ describe('shade and tint ramps', () => {
     expect(window.localStorage.getItem(HISTORY_STORAGE_KEY)).toBe(historyBefore)
     expect(screen.getByRole('button', { name: 'Undo last change' })).toBeDisabled()
   })
+
+  it('generates on Space after closing the ramp dialog instead of reopening it', async () => {
+    const user = userEvent.setup()
+    renderWithPalette()
+    const original = getHexes()
+    const trigger = getRampTrigger('#FF0000')
+
+    await user.click(trigger)
+    await user.click(within(getRampDialog()).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(trigger).toHaveFocus()
+
+    await user.keyboard(' ')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(trigger).not.toHaveFocus()
+    const generated = getHexes()
+    expect(generated).not.toEqual(original)
+
+    // The trigger still opens the ramp normally when focused later.
+    getRampTrigger(generated[0]).focus()
+    await user.keyboard(' ')
+    expect(getRampDialog()).toBeInTheDocument()
+  })
 })

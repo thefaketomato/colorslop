@@ -161,6 +161,12 @@ describe('image extraction dialog basics', () => {
     )
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(trigger).toHaveFocus()
+
+    // Space after closing generates new colors instead of reopening the dialog.
+    await user.keyboard(' ')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(trigger).not.toHaveFocus()
+    expect(getHexes()).not.toEqual(original)
   })
 
   it('shows the unlock hint instead of opening when every color is locked', async () => {

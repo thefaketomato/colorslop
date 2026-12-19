@@ -280,6 +280,50 @@ describe('generation preferences', () => {
     }
   })
 
+  it('generates instead of reopening preferences when Space is pressed after closing', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(Math, 'random').mockImplementation(seededRandom(43))
+    renderWithPalette()
+    const original = getHexes()
+    const trigger = getPreferencesTrigger()
+
+    await user.click(trigger)
+    await user.click(
+      within(getPreferencesDialog()).getByRole('button', { name: 'Cancel' }),
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+
+    await user.keyboard(' ')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(trigger).not.toHaveFocus()
+    const afterFirstSpace = getHexes()
+    expect(afterFirstSpace).not.toEqual(original)
+
+    // The guard is one-shot; Space still generates on the next press.
+    await user.keyboard(' ')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(getHexes()).not.toEqual(afterFirstSpace)
+
+    // Normal trigger activation still works when focused later.
+    trigger.focus()
+    await user.keyboard(' ')
+    expect(getPreferencesDialog()).toBeInTheDocument()
+    fireEvent(
+      getPreferencesDialog(),
+      new Event('cancel', { bubbles: false, cancelable: true }),
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+
+    // Escape close also arms the guard.
+    const beforeEscapeSpace = getHexes()
+    await user.keyboard(' ')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(getHexes()).not.toEqual(beforeEscapeSpace)
+    expect(trigger).not.toHaveFocus()
+  })
+
   it('creates a new palette from defaults with fresh locks, one undo step, durable history, and URL/storage sync', async () => {
     const user = userEvent.setup()
     vi.spyOn(Math, 'random').mockImplementation(seededRandom(37))

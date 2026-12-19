@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type {
-  CSSProperties,
-  KeyboardEvent as ReactKeyboardEvent,
-  MouseEvent as ReactMouseEvent,
-} from 'react'
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
 import {
   ChartNoAxesColumn,
   Check,
@@ -47,6 +43,7 @@ import { useFavorites } from './hooks/useFavorites'
 import { useImageImport } from './hooks/useImageImport'
 import { usePalette } from './hooks/usePalette'
 import { usePreferences } from './hooks/usePreferences'
+import { useSpaceGenerateGuard } from './hooks/useSpaceGenerateGuard'
 import { useTransientFlag } from './hooks/useTransientFlag'
 import { useViewportWidth } from './hooks/useViewportWidth'
 import {
@@ -179,8 +176,7 @@ function App() {
   const rampIndex = rampSwatch ? swatches.indexOf(rampSwatch) : -1
   const lastRampTriggerRef = useRef<HTMLButtonElement | null>(null)
   const wasRampOpenRef = useRef(false)
-  /** Sidebar whose trigger just received focus after closing; next Space generates. */
-  const sidebarGenerateOnSpaceRef = useRef<SidebarKind | null>(null)
+  const previousSidebarRef = useRef<SidebarKind | null>(null)
   const insightsTriggerRef = useRef<HTMLButtonElement>(null)
   const adjustmentsTriggerRef = useRef<HTMLButtonElement>(null)
   const historyTriggerRef = useRef<HTMLButtonElement>(null)
@@ -221,6 +217,17 @@ function App() {
     setAdjustmentOffsets(ZERO_ADJUSTMENTS)
   }, [])
 
+  const handleGenerate = useCallback(() => {
+    resetAdjustments()
+    if (!generate()) {
+      notify('All colors are locked. Unlock a color to generate.')
+    }
+  }, [generate, notify, resetAdjustments])
+
+  // Every close path that returns focus to a trigger must use this helper so
+  // the next Space generates instead of reactivating the trigger natively.
+  const focusWithSpaceGuard = useSpaceGenerateGuard(handleGenerate)
+
   // One right sidebar at a time. Switching/closing panels also cancels any
   // uncommitted adjustment preview without creating history.
   const toggleInsights = useCallback(() => {
@@ -229,7 +236,6 @@ function App() {
   }, [])
   const closeInsights = useCallback(() => {
     setAdjustmentOffsets(ZERO_ADJUSTMENTS)
-    sidebarGenerateOnSpaceRef.current = 'insights'
     setOpenSidebar((current) => (current === 'insights' ? null : current))
   }, [])
   const toggleAdjustments = useCallback(() => {
@@ -238,7 +244,6 @@ function App() {
   }, [resetAdjustments])
   const closeAdjustments = useCallback(() => {
     resetAdjustments()
-    sidebarGenerateOnSpaceRef.current = 'adjustments'
     setOpenSidebar((current) => (current === 'adjustments' ? null : current))
   }, [resetAdjustments])
   const toggleHistory = useCallback(() => {
@@ -247,7 +252,6 @@ function App() {
   }, [resetAdjustments])
   const closeHistory = useCallback(() => {
     resetAdjustments()
-    sidebarGenerateOnSpaceRef.current = 'history'
     setOpenSidebar((current) => (current === 'history' ? null : current))
   }, [resetAdjustments])
   const toggleFavorites = useCallback(() => {
@@ -256,7 +260,6 @@ function App() {
   }, [resetAdjustments])
   const closeFavorites = useCallback(() => {
     resetAdjustments()
-    sidebarGenerateOnSpaceRef.current = 'favorites'
     setOpenSidebar((current) => (current === 'favorites' ? null : current))
   }, [resetAdjustments])
   const toggleVision = useCallback(() => {
@@ -265,7 +268,6 @@ function App() {
   }, [resetAdjustments])
   const closeVision = useCallback(() => {
     resetAdjustments()
-    sidebarGenerateOnSpaceRef.current = 'vision'
     setOpenSidebar((current) => (current === 'vision' ? null : current))
   }, [resetAdjustments])
 
@@ -285,50 +287,26 @@ function App() {
   }, [])
   const handleVisionExit = useCallback(() => setVisionMode('off'), [])
 
-  const handleGenerate = useCallback(() => {
-    resetAdjustments()
-    if (!generate()) {
-      notify('All colors are locked. Unlock a color to generate.')
+  // Any sidebar close that leaves focus on its trigger (close button, Esc,
+  // Cancel, or keyboard toggle) arms the shared one-shot Space guard.
+  useEffect(() => {
+    const previous = previousSidebarRef.current
+    previousSidebarRef.current = openSidebar
+    if (!previous || openSidebar) return
+    const trigger =
+      previous === 'insights'
+        ? insightsTriggerRef.current
+        : previous === 'adjustments'
+          ? adjustmentsTriggerRef.current
+          : previous === 'history'
+            ? historyTriggerRef.current
+            : previous === 'favorites'
+              ? favoritesTriggerRef.current
+              : visionTriggerRef.current
+    if (trigger && document.activeElement === trigger) {
+      focusWithSpaceGuard(trigger)
     }
-  }, [generate, notify, resetAdjustments])
-
-  // Closing a sidebar returns focus to its toolbar trigger. Without this
-  // one-shot guard the next Space would natively re-open the panel instead of
-  // running the global generate shortcut (mirrors the picker's Space guard).
-  const handleSidebarTriggerKeyDown = useCallback(
-    (kind: SidebarKind, event: ReactKeyboardEvent<HTMLButtonElement>) => {
-      if (sidebarGenerateOnSpaceRef.current !== kind) return
-      if (
-        event.code !== 'Space' ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.shiftKey
-      ) {
-        return
-      }
-      event.preventDefault()
-      event.stopPropagation()
-      sidebarGenerateOnSpaceRef.current = null
-      event.currentTarget.blur()
-      if (!event.repeat) handleGenerate()
-    },
-    [handleGenerate],
-  )
-
-  const bindSidebarTrigger = (kind: SidebarKind, toggle: () => void) => ({
-    onClick: () => {
-      sidebarGenerateOnSpaceRef.current = null
-      toggle()
-    },
-    onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) =>
-      handleSidebarTriggerKeyDown(kind, event),
-    onBlur: () => {
-      if (sidebarGenerateOnSpaceRef.current === kind) {
-        sidebarGenerateOnSpaceRef.current = null
-      }
-    },
-  })
+  }, [focusWithSpaceGuard, openSidebar])
 
   const handleAddColor = useCallback(() => {
     resetAdjustments()
@@ -468,10 +446,10 @@ function App() {
     wasRampOpenRef.current = rampOpen
     if (wasOpen && !rampOpen) {
       const trigger = lastRampTriggerRef.current
-      if (trigger?.isConnected) trigger.focus()
+      if (trigger?.isConnected) focusWithSpaceGuard(trigger)
       lastRampTriggerRef.current = null
     }
-  }, [rampOpen])
+  }, [focusWithSpaceGuard, rampOpen])
 
   const handleHarmonySelect = useCallback(
     (harmony: HarmonyMode) => {
@@ -562,8 +540,10 @@ function App() {
   useEffect(() => {
     const wasOpen = wasPreferencesOpenRef.current
     wasPreferencesOpenRef.current = preferencesOpen
-    if (wasOpen && !preferencesOpen) preferencesTriggerRef.current?.focus()
-  }, [preferencesOpen])
+    if (wasOpen && !preferencesOpen) {
+      focusWithSpaceGuard(preferencesTriggerRef.current)
+    }
+  }, [focusWithSpaceGuard, preferencesOpen])
 
   const imageDropActive = useImageImport({
     enabled: extractRequest === null && !rampOpen && !preferencesOpen,
@@ -576,8 +556,8 @@ function App() {
     const wasOpen = wasExtractOpenRef.current
     const isOpen = extractRequest !== null
     wasExtractOpenRef.current = isOpen
-    if (wasOpen && !isOpen) extractButtonRef.current?.focus()
-  }, [extractRequest])
+    if (wasOpen && !isOpen) focusWithSpaceGuard(extractButtonRef.current)
+  }, [extractRequest, focusWithSpaceGuard])
 
   const handleExtractClose = useCallback(() => setExtractRequest(null), [])
 
@@ -684,7 +664,7 @@ function App() {
         aria-expanded={visionOpen}
         aria-controls={visionOpen ? COLOR_VISION_SIDEBAR_ID : undefined}
         data-active={visionMode !== 'off'}
-        {...bindSidebarTrigger('vision', toggleVision)}
+        onClick={toggleVision}
       >
         <Eye size={17} strokeWidth={2.1} aria-hidden="true" className="style-picker__icon" />
         <span className="style-picker__category" aria-hidden="true">
@@ -726,7 +706,7 @@ function App() {
       title="Palette adjustments — hue, saturation, brightness & temperature"
       aria-expanded={adjustmentsOpen}
       aria-controls={adjustmentsOpen ? ADJUSTMENTS_SIDEBAR_ID : undefined}
-      {...bindSidebarTrigger('adjustments', toggleAdjustments)}
+      onClick={toggleAdjustments}
     >
       <SlidersHorizontal size={18} strokeWidth={2.1} aria-hidden="true" />
     </button>
@@ -741,7 +721,7 @@ function App() {
       title="Palette history — recent palettes"
       aria-expanded={historyOpen}
       aria-controls={historyOpen ? HISTORY_SIDEBAR_ID : undefined}
-      {...bindSidebarTrigger('history', toggleHistory)}
+      onClick={toggleHistory}
     >
       <HistoryIcon size={18} strokeWidth={2.1} aria-hidden="true" />
     </button>
@@ -756,7 +736,7 @@ function App() {
       title="Palette favorites — curated palettes"
       aria-expanded={favoritesOpen}
       aria-controls={favoritesOpen ? FAVORITES_SIDEBAR_ID : undefined}
-      {...bindSidebarTrigger('favorites', toggleFavorites)}
+      onClick={toggleFavorites}
     >
       <Star size={18} strokeWidth={2.1} aria-hidden="true" />
     </button>
@@ -771,7 +751,7 @@ function App() {
       title="Palette insights — contrast & statistics"
       aria-expanded={insightsOpen}
       aria-controls={insightsOpen ? INSIGHTS_SIDEBAR_ID : undefined}
-      {...bindSidebarTrigger('insights', toggleInsights)}
+      onClick={toggleInsights}
     >
       <ChartNoAxesColumn size={18} strokeWidth={2.1} aria-hidden="true" />
     </button>

@@ -128,6 +128,26 @@ describe('Space after closing a right sidebar', () => {
     expect(screen.getByRole('complementary', { name: 'Palette insights' })).toBeInTheDocument()
   })
 
+  it('generates after closing a sidebar by keyboard-activating its focused trigger', async () => {
+    const user = userEvent.setup()
+    renderWithPalette()
+    const trigger = screen.getByRole('button', { name: 'Palette insights' })
+
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('complementary', { name: 'Palette insights' })).toBeInTheDocument()
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('complementary', { name: 'Palette insights' })).toBeNull()
+    expect(trigger).toHaveFocus()
+
+    const beforeSpace = getHexes()
+    await user.keyboard(' ')
+    expect(screen.queryByRole('complementary', { name: 'Palette insights' })).toBeNull()
+    expect(trigger).not.toHaveFocus()
+    expect(getHexes()).not.toEqual(beforeSpace)
+  })
+
   it('generates after a pointer toolbar toggle closes the panel', async () => {
     const user = userEvent.setup()
     renderWithPalette()
