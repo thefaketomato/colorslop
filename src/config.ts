@@ -11,12 +11,21 @@ export const PALETTE_LIMITS = {
 export const PALETTE_PARAM = 'palette'
 export const HARMONY_PARAM = 'harmony'
 export const MOOD_PARAM = 'mood'
-export const STORAGE_KEY = 'hueshift.palette.v1'
-export const HISTORY_STORAGE_KEY = 'hueshift.history.v1'
+export const STORAGE_KEY = 'colorslop.palette.v1'
+export const HISTORY_STORAGE_KEY = 'colorslop.history.v1'
 export const HISTORY_LIMIT = 50
 export const PALETTE_HISTORY_LIMIT = 100
-export const FAVORITES_STORAGE_KEY = 'hueshift.favorites.v1'
+export const FAVORITES_STORAGE_KEY = 'colorslop.favorites.v1'
 export const FAVORITES_LIMIT = 200
+export const PREFERENCES_STORAGE_KEY = 'colorslop.preferences.v1'
+
+/**
+ * Pre-rename storage keys. Reads fall back to these only when the matching
+ * Colorslop key is absent, then migrate the data to the new key.
+ */
+export const LEGACY_PALETTE_STORAGE_KEY = 'hueshift.palette.v1'
+export const LEGACY_HISTORY_STORAGE_KEY = 'hueshift.history.v1'
+export const LEGACY_FAVORITES_STORAGE_KEY = 'hueshift.favorites.v1'
 
 /** Below this width a column gets too cramped and the palette switches to rows. */
 export const MIN_COLUMN_WIDTH = 66

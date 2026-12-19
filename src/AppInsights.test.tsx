@@ -385,7 +385,7 @@ describe('palette insights sidebar', () => {
 
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
     const report = writeText.mock.calls[0][0] as string
-    expect(report).toContain('# Hueshift Palette Insights')
+    expect(report).toContain('# Colorslop Palette Insights')
     expect(report).toContain('Harmony: Triadic')
     expect(report).toContain('Mood: Balanced')
     expect(report).toContain(`Palette (5): ${colors.join(' ')}`)

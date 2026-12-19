@@ -4595,7 +4595,7 @@
   }
 }
 
-@container stage (max-width: 1099px) {
+@container stage (max-width: 1139px) {
   .brand__name {
     display: none;
   }

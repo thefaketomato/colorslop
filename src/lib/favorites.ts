@@ -1,4 +1,9 @@
-import { FAVORITES_LIMIT, FAVORITES_STORAGE_KEY, PALETTE_LIMITS } from '../config'
+import {
+  FAVORITES_LIMIT,
+  FAVORITES_STORAGE_KEY,
+  LEGACY_FAVORITES_STORAGE_KEY,
+  PALETTE_LIMITS,
+} from '../config'
 import { normalizeHex } from './color'
 import {
   isHarmonyMode,
@@ -335,8 +340,12 @@ export function readStoredFavorites(
   if (!storage) return []
   try {
     const raw = storage.getItem(FAVORITES_STORAGE_KEY)
-    if (!raw) return []
-    return validateFavoritesSnapshot(JSON.parse(raw))
+    if (raw) return validateFavoritesSnapshot(JSON.parse(raw))
+    const legacyRaw = storage.getItem(LEGACY_FAVORITES_STORAGE_KEY)
+    if (!legacyRaw) return []
+    const entries = validateFavoritesSnapshot(JSON.parse(legacyRaw))
+    if (entries.length > 0) saveStoredFavorites(entries, storage)
+    return entries
   } catch {
     return []
   }

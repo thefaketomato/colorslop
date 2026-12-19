@@ -1,4 +1,4 @@
-import { PALETTE_LIMITS, STORAGE_KEY } from '../config'
+import { LEGACY_PALETTE_STORAGE_KEY, PALETTE_LIMITS, STORAGE_KEY } from '../config'
 import { normalizeHex } from './color'
 import { isHarmonyMode, isMoodMode, type HarmonyMode, type MoodMode } from './harmonies'
 
@@ -61,8 +61,12 @@ export function readStoredPalette(storage: StorageLike | null = defaultStorage()
   if (!storage) return null
   try {
     const raw = storage.getItem(STORAGE_KEY)
-    if (!raw) return null
-    return validateSnapshot(JSON.parse(raw))
+    if (raw) return validateSnapshot(JSON.parse(raw))
+    const legacyRaw = storage.getItem(LEGACY_PALETTE_STORAGE_KEY)
+    if (!legacyRaw) return null
+    const snapshot = validateSnapshot(JSON.parse(legacyRaw))
+    if (snapshot) saveStoredPalette(snapshot, storage)
+    return snapshot
   } catch {
     return null
   }

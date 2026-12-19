@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { STORAGE_KEY } from '../config'
+import { LEGACY_PALETTE_STORAGE_KEY, STORAGE_KEY } from '../config'
 import { readStoredPalette, saveStoredPalette, validateSnapshot } from './storage'
 import type { StorageLike } from './storage'
 
@@ -132,6 +132,27 @@ describe('storage helpers', () => {
   it('ignores corrupted JSON', () => {
     const storage = memoryStorage({ [STORAGE_KEY]: '{not json' })
     expect(readStoredPalette(storage)).toBeNull()
+  })
+
+  it('migrates legacy pre-rename palette storage to the new key', () => {
+    const storage = memoryStorage({
+      [LEGACY_PALETTE_STORAGE_KEY]: JSON.stringify(SNAPSHOT),
+    })
+    expect(readStoredPalette(storage)).toEqual(SNAPSHOT)
+    expect(JSON.parse(storage.data[STORAGE_KEY])).toEqual(SNAPSHOT)
+
+    const both = memoryStorage({
+      [LEGACY_PALETTE_STORAGE_KEY]: JSON.stringify(SNAPSHOT),
+      [STORAGE_KEY]: JSON.stringify({
+        ...SNAPSHOT,
+        colors: ['#0000FF', '#FFFF00'],
+        locked: [false, false],
+      }),
+    })
+    expect(readStoredPalette(both)).toMatchObject({
+      colors: ['#0000FF', '#FFFF00'],
+      locked: [false, false],
+    })
   })
 
   it('swallows storage exceptions', () => {

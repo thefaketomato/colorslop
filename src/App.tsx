@@ -805,7 +805,7 @@ function App() {
       style={appStyle}
       onClickCapture={handleClickCapture}
     >
-      <h1 className="sr-only">Hueshift color palette generator</h1>
+      <h1 className="sr-only">Colorslop color palette generator</h1>
 
       <div className="stage">
         <header className={`topbar${compactPickers ? ' topbar--compact-pickers' : ''}`}>
@@ -817,7 +817,7 @@ function App() {
             <i />
             <i />
           </span>
-          <span className="brand__name">Hueshift</span>
+          <span className="brand__name">Colorslop</span>
         </div>
 
         {compactPickers ? (

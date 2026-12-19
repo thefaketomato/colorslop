@@ -49,7 +49,7 @@ function downloadFavorites(entries: readonly FavoritePalette[]): void {
   }
   const link = document.createElement('a')
   link.href = url
-  link.download = 'hueshift-favorites.json'
+  link.download = 'colorslop-favorites.json'
   link.style.display = 'none'
   document.body.appendChild(link)
   link.click()

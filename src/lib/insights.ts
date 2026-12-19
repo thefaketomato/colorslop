@@ -368,7 +368,7 @@ export function formatInsightsReport(
   const { stats } = data
   const lines: string[] = []
 
-  lines.push('# Hueshift Palette Insights', '')
+  lines.push('# Colorslop Palette Insights', '')
   lines.push(`Harmony: ${harmonyLabel(settings.harmony)}`)
   lines.push(`Mood: ${moodLabel(settings.mood)}`)
   lines.push(`Palette (${data.count}): ${data.colors.join(' ')}`, '')

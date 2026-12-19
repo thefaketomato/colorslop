@@ -1,4 +1,9 @@
-import { HISTORY_STORAGE_KEY, PALETTE_HISTORY_LIMIT, PALETTE_LIMITS } from '../config'
+import {
+  HISTORY_STORAGE_KEY,
+  LEGACY_HISTORY_STORAGE_KEY,
+  PALETTE_HISTORY_LIMIT,
+  PALETTE_LIMITS,
+} from '../config'
 import { normalizeHex } from './color'
 import {
   isHarmonyMode,
@@ -224,8 +229,12 @@ export function readStoredHistory(
   if (!storage) return []
   try {
     const raw = storage.getItem(HISTORY_STORAGE_KEY)
-    if (!raw) return []
-    return validateHistorySnapshot(JSON.parse(raw))
+    if (raw) return validateHistorySnapshot(JSON.parse(raw))
+    const legacyRaw = storage.getItem(LEGACY_HISTORY_STORAGE_KEY)
+    if (!legacyRaw) return []
+    const entries = validateHistorySnapshot(JSON.parse(legacyRaw))
+    if (entries.length > 0) saveStoredHistory(entries, storage)
+    return entries
   } catch {
     return []
   }

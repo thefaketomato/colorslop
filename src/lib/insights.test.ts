@@ -360,7 +360,7 @@ describe('formatInsightsReport', () => {
     const data = analyzePalette(['#000000', '#808080', '#FFFFFF'], settings)
     const report = formatInsightsReport(data, settings)
 
-    expect(report).toContain('# Hueshift Palette Insights')
+    expect(report).toContain('# Colorslop Palette Insights')
     expect(report).toContain('Harmony: Triadic')
     expect(report).toContain('Mood: Balanced')
     expect(report).toContain('Palette (3): #000000 #808080 #FFFFFF')
