@@ -1,0 +1,307 @@
+# Hueshift
+
+A fast, keyboard-friendly color palette generator inspired by [coolors.co](https://coolors.co). Hueshift runs entirely in the browser — there is no backend, account system, or runtime network dependency.
+
+![React](https://img.shields.io/badge/React-19-61dafb) ![TypeScript](https://img.shields.io/badge/TypeScript-7-3178c6) ![Vite](https://img.shields.io/badge/Vite-8-646cff)
+
+## Features
+
+- **Perceptual palette generation** in OKLCH with curated tone plans, gamut-aware chroma, and minimum OKLab spacing between generated colors.
+- **Pick a harmony**: Auto, Analogous, Complementary, Split complementary, Triadic, Tetradic, Monochromatic, or Spectrum. Choosing a mode regenerates unlocked colors immediately.
+- **Pick a mood**: Auto, Balanced, Vivid, Soft, or Moody. Moods control the lightness/chroma roles assigned to generated colors.
+- **Lock colors as anchors**: locked swatches survive regeneration and shape the result. Explicit harmonies fill unrepresented hue families first; Auto harmony picks the scheme that best fits multiple locked hues.
+- **Extract colors from an image**: drop, paste, or browse for a PNG/JPEG/WebP/GIF; cluster its colors locally in OKLab and apply them to the palette with lock and count controls.
+- **Palette insights**: a docked right sidebar with WCAG contrast checks (highest/lowest pairs, per-swatch black/white contrast, full pairwise matrix, adjacent advisory) and OKLCH statistics (lightness, chroma, hue spread/coverage, closest pair, spacing target, near-duplicates), plus a copyable Markdown report. Opening it shrinks the palette stage horizontally and reflows the header and swatches to fit.
+- **Color vision preview**: an eye-icon toolbar picker simulates the whole palette with protanopia, deuteranopia, tritanopia, or achromatopsia (complete, Machado et al. 2009 linear-sRGB matrices; luminance grayscale). It is view-only: swatch backgrounds and their adaptive ink change in real time while hex labels, copying, locks, undo, storage, and URLs stay original. A persistent banner names the active mode, notes that simulation is an approximation (not a medical diagnostic), and offers one-click exit.
+- **Palette adjustments**: a docked right sidebar (like Palette insights) with Hue, Saturation, Brightness, and Temperature sliders plus numeric readouts. Unlocked colors preview live in OKLCH with one undo entry on Apply; locked colors stay untouched, Reset/Cancel discard previews without history, and URL/storage only sync committed values.
+- **Palette history**: a durable local list (newest first, up to 100 entries) of committed palettes, shown in the same right-side sidebar slot. Each entry shows swatch strips, hex codes, harmony/mood labels, relative and absolute timestamps, and a Current badge; restore any entry with undo support, delete individual entries, or clear all with confirmation.
+- **Generate** with the button or `Space`. Auto harmony and Auto mood roll a new combination each time.
+- **Edit colors** by clicking a hex label (`#RGB` or `#RRGGBB`) or through the native browser color picker. Changes preview live.
+- **Add colors that fit**: a new swatch picks the least-used hue family and the most perceptually distinct tone role for the active mood.
+- **Copy hex codes** with a single click and get visual + screen-reader confirmation.
+- **Adjust the palette size** from 2 to 16 colors. New palettes start with 5 colors, and the count is kept when you generate again.
+- **Undo** with the toolbar button or `Cmd/Ctrl+Z`. Undo restores colors, palette count, *and* the harmony/mood settings from before the change; lock toggles remain as user intent.
+- **Share palettes and settings by URL** — the address bar stays in sync and **Copy link** copies it. Opening a shared link resets locks.
+- **Automatic persistence** — colors, locks, harmony, and mood are saved to `localStorage`. Legacy saved palettes and old palette-only URLs load as Auto/Auto.
+- **Responsive layout** — full-height color columns on desktop that collapse into compact controls for dense palettes, stacked rows on phones, and a second header row for the harmony/mood/color-vision pickers on narrow screens. Layout reacts to the space left after the active right sidebar docks, not just the window width.
+- **Accessible by design** — adaptive black/white ink chosen by WCAG contrast, semantic buttons, ARIA radio-group popovers with roving focus, `aria-pressed` locks, focus restoration, reduced-motion support, and an `aria-live` status region for toasts.
+
+## Quick start
+
+Requires **Node.js 22.12 or newer** (the project is developed on Node 26 LTS).
+
+```bash
+npm install
+npm run dev
+```
+
+Then open the URL printed by Vite (usually <http://localhost:5173>).
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Start the local dev server with hot reload |
+| `npm run build` | Type-check and build a production bundle into `dist/` |
+| `npm run preview` | Serve the production build locally |
+| `npm test` | Run the Vitest suite once |
+| `npm run test:watch` | Run tests in watch mode |
+| `npm run lint` | Lint with oxlint |
+
+## Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| `Space` | Generate a new palette (ignored while typing, when a button/link is focused, while a picker is open, or while the image dialog is open; it still works while focus is inside a right sidebar, and right after choosing a harmony, mood, or color-vision option the next Space generates rather than reopening the picker) |
+| `Cmd+Z` / `Ctrl+Z` | Undo the last palette/settings change (outside text fields; works while a right sidebar is open) |
+| `Enter` | Commit a hex edit, or apply the focused picker option |
+| `Esc` | Cancel a hex edit, close an open picker, close the image extraction dialog, or close the active right sidebar (Palette insights, Palette adjustments, or Palette history) when focus is on the sidebar, its toolbar trigger, or the page; focus returns to the trigger |
+| Arrow keys / `Home` / `End` | Move focus between options in an open picker |
+| `Tab` | Leave an open picker (it closes) |
+
+## Color theory
+
+Generation happens in **OKLCH** (perceptual lightness `L`, chroma `C`, hue `H`) and is converted to sRGB hex only at the end. See [`src/lib/harmonies.ts`](src/lib/harmonies.ts), [`src/lib/oklch.ts`](src/lib/oklch.ts), and [`src/lib/generator.ts`](src/lib/generator.ts).
+
+### Harmony modes
+
+Each harmony defines hue-family centers relative to an anchor hue. Colors cycle through those families as the palette grows, with small hue jitter.
+
+| Mode | Hue families (relative offsets) |
+| --- | --- |
+| Auto | Weighted random concrete harmony; adapts to locked colors |
+| Analogous | Up to five families across a ±22–40° arc depending on color count |
+| Complementary | `0°`, `180°` |
+| Split complementary | `0°`, `150°`, `210°` |
+| Triadic | `0°`, `120°`, `240°` |
+| Tetradic | `0°`, `90°`, `180°`, `270°` |
+| Monochromatic | `0°` only, with ±2° jitter |
+| Spectrum | `360° / count` between each hue |
+
+With an explicit harmony, the first locked **chromatic** swatch anchors hue; unlocked slots fill hue families not yet represented by locks before reusing occupied families. If every color is locked, selecting a mode only updates the setting and shows a hint.
+
+With Auto harmony:
+- Zero or one chromatic lock: rolls a weighted random concrete harmony.
+- Two or more chromatic locks: scores every concrete harmony by the mean squared hue distance between locks and hue-family centers, then picks among the best-fitting schemes.
+
+### Moods and tone roles
+
+Chroma is expressed as a fraction of the sRGB gamut ceiling at a given lightness/hue, so saturation stays comparable across hues. Tone roles:
+
+| Role | OKLCH lightness | Relative chroma |
+| --- | --- | --- |
+| Deep | 0.30–0.40 | 55–80% |
+| Dusk | 0.42–0.54 | 45–70% |
+| Core | 0.56–0.68 | 65–95% |
+| Accent | 0.68–0.78 | 82–100% |
+| Soft | 0.64–0.82 | 30–52% |
+| Muted | 0.44–0.84 | 8–22% |
+| Light | 0.82–0.91 | 40–62% |
+
+Each mood draws from an ordered 16-role deck:
+
+- **Balanced** — core, light, deep, accent, muted, and soft roles for full-range palettes.
+- **Vivid** — accent/core-heavy with bright, saturated tones.
+- **Soft** — soft, light, and muted roles with an optional grounding deep tone.
+- **Moody** — deep/dusk-heavy with a light or muted accent.
+- **Auto** — weighted random (Balanced 40%, Vivid/Soft/Moody 20% each).
+
+Roles are allocated across hue families so duplicate roles spread between families instead of stacking under one hue. Generating again in the same explicit mode produces a fresh arrangement within that mode.
+
+### Gamut handling and spacing
+
+- Out-of-gamut requests are mapped by reducing chroma at constant OKLCH lightness and hue (never by clipping RGB channels).
+- Generated colors aim for a minimum pairwise ΔE_OK (Euclidean OKLab distance) that eases with palette size and tighter harmonies: about 0.10 for 2–3 colors, 0.08 for 5, 0.065 for 8, 0.05 for 12, and 0.04 for 16, scaled down for analogous (×0.85) and monochromatic (×0.6). Candidates retry with jitter and fall back to the most distinct candidate if the target is unreachable.
+- Manual hex edits are never forced into a harmony. Locking a manually edited color makes it an anchor for future generation.
+
+### Adding a color
+
+`Add a color` treats the existing palette as context: it chooses the active/inferred harmony, picks the least-used hue family, and selects the candidate tone from the current mood's leading roles that is furthest from existing colors in OKLab.
+
+## Extract colors from image
+
+Open the dialog from the **image icon** in the toolbar, or bring an image in from anywhere in the page:
+
+- **Drag and drop** an image file onto the window (a drop overlay appears), then drop it to open the dialog.
+- **Paste** an image from the clipboard (`Ctrl/Cmd+V`) while not typing in the hex editor. Pasting inside the open dialog replaces the current image.
+- **Browse** from the dialog dropzone or the "Choose another image" action; dropping/pasting inside the dialog also works.
+
+How extraction works:
+
+- Accepts PNG, JPEG, WebP, and GIF (first frame) up to 25 MB. Everything is decoded on a canvas and processed in the browser — images are never uploaded.
+- The image is downscaled to a 512px longest edge; pixels with alpha below 128 are ignored.
+- Colors are clustered with deterministic k-means++ in OKLab and ordered by pixel dominance. Fully transparent images show an inline error instead of a palette.
+- When an image has fewer distinct colors than requested, deterministic OKLCH tonal variations are appended and a note explains that limited colors were expanded.
+- The **Palette size** stepper controls the **final palette length**, including locked colors: range `max(2, locked + 1)` to 16, defaulting to the current palette size.
+- Locked swatches keep their exact hex, position, and lock state. Unlocked slots are replaced left-to-right with the extracted colors; if the target is smaller, the rightmost unlocked swatches are removed first, and if larger, extra extracted colors are appended.
+- The preview shows the exact final strip, with a lock badge on kept swatches. Click any preview color to copy its hex (feedback appears inline inside the dialog).
+- **Apply to palette** is one undoable action. Harmony and Mood settings are left unchanged, and if every swatch is locked the toolbar/drop/paste actions show the unlock hint instead of opening the dialog.
+- Dialog shortcuts: global `Space`/`Ctrl+Z` palette shortcuts are paused while the dialog is open; `Esc` (or Cancel, the close button, or a backdrop click) closes without changing the palette and returns focus to the Extract toolbar button.
+
+## Palette insights
+
+The **bar-chart icon** in the toolbar toggles a docked **Palette insights** sidebar on the right. The sidebar is a labelled complementary region (`<aside>`), about 32% of the window width clamped to 320–400px. At window widths of 720px and above it sits beside the palette stage and shrinks it by exactly its own width; the palette and header recalculate from the remaining stage width (a dense column palette can flip to stacked rows, and the harmony/mood/color-vision pickers can move to their own header row). Below 720px the sidebar becomes a full-height right drawer instead so the palette is not squeezed below a usable width.
+
+It updates live as the palette changes. Focus starts on the scrollable sidebar itself (not a button), so pressing `Space` to regenerate or `Cmd/Ctrl+Z` to undo keeps the sidebar open while the numbers refresh. Clicking palette controls, opening pickers, or opening the image dialog does not close it. Close it with the toolbar toggle, the sidebar's close button, or `Esc` (when focus is in the sidebar, on its trigger, or on the page; an open picker handles `Esc` first and closes itself). Close actions return focus to the toolbar trigger. The sidebar header and footer stay pinned while its content scrolls.
+
+### Contrast (WCAG 2.x)
+
+- **Highest / lowest contrast cards**: the pair with the largest and smallest ratio, with ratio, tier, and explicit **Normal AA / Normal AAA / Large AA / Large AAA** pass or fail results.
+- **Text contrast by swatch**: contrast ratio against pure black and pure white for every swatch, plus the recommended text color (`Dark` or `White`, chosen by `readableInk`) and its actual ratio.
+- **Pair contrast matrix**: every swatch pair with ratio (1 decimal in the cell) and tier badge. Rows/columns are swatch numbers with color chips; headers and first column are sticky; the region is keyboard-focusable for scrolling on large palettes. Full pass details are in each cell's tooltip/ARIA label.
+- **Tiers:** `AAA` = ratio ≥ 7.00:1 (passes normal AA/AAA and large AA/AAA); `AA` = 4.50–6.99:1 (normal AA, large AA/AAA); `AA-L` = 3.00–4.49:1 (large text AA only); `Fail` = below 3.00:1. `AAA` cards show "AAA"; `AA-Large` cards show "AA large only".
+- **Adjacent advisory**: adjacent swatches whose mutual contrast is below 3:1 (non-text contrast advisory) are listed with their ratios. This is advisory only, not a WCAG text failure by itself.
+
+### Statistics (OKLCH / OKLab)
+
+- **Colors**: total count split into chromatic and neutral using the generator's achromatic threshold (OKLCH chroma < 0.02).
+- **Lightness**: min–max range and average OKLCH `L`.
+- **Average chroma**: average OKLCH `C`.
+- **Hue spread**: length of the smallest hue arc containing all chromatic colors (`—` when there are none).
+- **Hue families**: for an explicit Harmony, how many of that scheme's hue families are represented (rotation-inferred, counting near-neutral colors with a discernible hue; e.g. `3 of 3` for Triadic). In Auto harmony this shows `Auto` because the concrete scheme varies per generation.
+- **Spacing target**: the generator's count-aware ΔE_OK target for the active harmony (base/triadic target when Auto). The closest pair is shown with its ΔE_OK and a pass/fail line; if the closest pair is below ΔE_OK 0.020 it is called out as a near-duplicate warning.
+
+### Copy report
+
+**Copy report** copies a Markdown summary containing harmony/mood, palette, highest/lowest contrast with full pass breakdowns, adjacent advisories, the per-swatch table, the matrix in a code block, the tier legend, and all statistics. The button shows inline copied/failed states and announces the result through a live region.
+
+## Color vision preview
+
+The **eye icon** in the toolbar (or the third chip in the compact picker row on narrow screens) opens a labeled **Color vision simulation** radio group with Off, Protanopia, Deuteranopia, Tritanopia, and Achromatopsia, plus the note that simulation is an approximation and not a medical diagnostic. The picker supports arrow keys, `Home`/`End`, `Enter`, `Esc`, outside-click dismissal, and focus restoration. On narrow stages the compact row labels use short forms (`Protan`, `Deutan`, `Tritan`, `Achrom.`).
+
+- **Simulation:** all swatches update immediately in linear sRGB. Dichromacies use the Machado, Oliveira & Fernandes (2009) severity-1.0 matrices; achromatopsia uses Rec. 709 relative-luminance grayscale. Channels are gamut-mapped/clamped back to sRGB (uppercase `#RRGGBB`) so every swatch remains valid.
+- **View-only:** `src/lib/colorVision.ts` is a pure transform. The simulation mode is UI state only — it never enters `paletteState`, `localStorage`, the URL, share links, undo history, locks, or exported/copied hex values. A palette edit or regeneration while a simulation is active keeps the mode and re-simulates the new colors.
+- **Legible controls:** each swatch computes `readableInk` from its *simulated* background for `--ink`, so hex labels and action icons stay legible. Hex text, editing, and **Copy** still use the original colors; the insights sidebar continues to analyze the original palette.
+- **Persistent banner:** while a mode is active, a banner names it (`Simulating deuteranopia — hex codes remain original`), repeats the approximation note, and has an **Exit** button. Switching modes or exiting never closes the insights sidebar and never adds an undo step. The active picker button also has an explicit `aria-label`/state. Reloading resets simulation to Off.
+
+## Palette adjustments
+
+The **sliders icon** in the toolbar toggles a docked **Palette adjustments** sidebar on the right, sharing the same right-sidebar slot and responsive behavior as Palette insights: at ≥720px it docks beside the palette and shrinks the stage by its width, and below 720px it becomes a full-height right drawer. Only one right sidebar is open at a time; opening or closing a sidebar cancels any uncommitted adjustment preview and restores the pre-adjustment palette. Focus moves into the sidebar, `Esc`/close/Cancel close it and return focus to the trigger, and clicking palette controls does not close it.
+
+### Controls
+
+| Control | Range | OKLCH behavior |
+| --- | --- | --- |
+| **Hue** | `-180° … +180°` | Rotates every unlocked hue around the color wheel (wraps; ±180° match). |
+| **Saturation** | `-100 … +100` | Scales relative chroma (`1 + value/100`; `-100` removes chroma completely). |
+| **Brightness** | `-100 … +100` | Adds `value/100` to OKLCH lightness, clamped to `[0, 1]`; `-100` gives black, `+100` white. |
+| **Temperature** | `-100 (cool) … +100 (warm)` | Warm pulls hues 45% toward yellow-orange (`70°`), cool pulls toward blue-cyan (`220°`), and both gently boost chroma by up to 25% before gamut mapping. Neutral colors (zero chroma) stay neutral. |
+
+All transforms are pure and deterministic in `src/lib/adjustments.ts` and use the existing chroma-preserving OKLCH gamut mapping (`oklchToHex`). Zero on all four controls is an exact normalized identity transform (no OKLCH round-trip). Every range input has a linked label, numeric `<output>`, `aria-valuetext`, visible focus, and explicit keyboard handling for arrows, `PageUp`/`PageDown`, `Home`, and `End`. Hints describe each control's effect.
+
+### Preview, apply, reset, and cancel
+
+- **Live preview:** sliders update the displayed palette immediately (including hex labels), but the committed palette state, undo history, URL, and `localStorage` stay untouched. A sidebar note says changes are not saved until applied.
+- **Locked colors:** adjustments apply only to unlocked swatches; locked swatches keep their exact colors and object state. A partial-lock note shows how many colors stay unchanged. When every color is locked, sliders and Reset/Apply disable with an unlock hint; the panel still opens and can be closed.
+- **Apply** commits the whole adjustment session as **one undo entry** (only unlocked swatches change; a no-op session never adds history), resets sliders to zero for the next session, keeps the sidebar open, returns focus to the panel, and announces `Adjustments applied`. URL and storage sync after this commit.
+- **Reset** zeroes all sliders and restores the pre-adjustment preview without adding history, staying in the panel. **Cancel**, the close button, `Esc`, and the toolbar toggle discard pending changes and close. Any other palette-mutating action (Generate/`Space`, Undo, lock toggle, hex/native edit, add/remove, harmony/mood, image extraction) also cancels a pending preview first so transforms are never double-applied.
+- **Sidebar layout:** sliders and hints use container-independent sidebar styles; the sticky footer holds Reset/Cancel/Apply. At 320px the panel becomes a full-width drawer and its content scrolls with the header/footer pinned.
+
+## Palette history
+
+The **history icon** in the toolbar toggles a docked **Palette history** sidebar on the right, sharing the same single right-sidebar slot, docking/drawer behavior, and focus/Esc handling as Palette insights and Palette adjustments. Opening or closing it cancels any pending adjustment preview; deleting or clearing history never changes the current palette or undo stack.
+
+### Recording and persistence
+
+- **Recorded commit points:** generation (`Generate` or `Space`), harmony/mood changes that regenerate colors, completed hex edits, completed native color-picker sessions, add color, remove color, image extraction Apply, and palette adjustment Apply.
+- **Not recorded:** lock toggles, intermediate native-picker or adjustment previews, all-locked setting-only changes, Undo, and consecutive duplicate palettes/settings (the newest entry is kept without duplicating).
+- Each entry stores normalized colors, harmony/mood settings, an epoch timestamp, and a stable id. Entries are stored newest-first under the separate versioned key `hueshift.history.v1`, capped at **100** entries with oldest eviction. Corrupt JSON, wrong versions, malformed entries, duplicate ids, and quota/storage failures are handled silently; this is completely separate from the in-memory 50-step undo stack.
+- The entry matching the current colors + harmony/mood is marked **Current** (locks are not part of history matching). This updates live as the palette changes and after restore/undo.
+
+### Panel actions
+
+- **Entry details:** a swatch strip, the hex list, `Harmony · Mood` labels, a relative timestamp (e.g. `Just now`, `5 min ago`) and the absolute date/time in a `<time>` element, plus Delete and Select buttons whose accessible labels include the timestamp and hex colors.
+- **Select:** restores the entry's colors and harmony/mood, resets all locks to unlocked, syncs URL and `localStorage`, and pushes the previous palette/settings/locks onto the undo stack so Undo returns to the exact prior state (including prior locks). Selecting never adds a duplicate history entry and the sidebar stays open with the restored entry marked Current. The current entry's Select button is disabled.
+- **Delete:** removes one entry without changing the current palette or undo stack; deleting the Current entry simply leaves no Current badge until the palette matches another entry.
+- **Clear all:** requires inline confirmation (`Clear all N saved palettes? This can't be undone.` with Cancel / Clear all) before clearing the list. Both Clear all and the empty state leave the palette and undo stack untouched.
+- **Empty state:** shown on first run, after deleting/clearing everything, or when storage is corrupt.
+- Entry timestamps use `formatRelativeHistoryTime` / `formatHistoryAbsoluteTime` helpers in `paletteHistory.ts`; the panel captures `Date.now()` once on open for relative labels.
+
+## URL format
+
+A palette is encoded as 2–16 six-digit hex colors separated by hyphens. Non-Auto settings are added as `harmony` and `mood` parameters; Auto values are omitted:
+
+```text
+http://localhost:5173/?palette=FF5733-33FF57-3357FF-FFD166-7B2CBF&harmony=triadic&mood=vivid
+```
+
+Valid harmony values: `auto`, `analogous`, `complementary`, `split-complementary`, `triadic`, `tetradic`, `monochromatic`, `spectrum`.
+
+Valid mood values: `auto`, `balanced`, `vivid`, `soft`, `moody`.
+
+When a valid URL palette is present, its settings take precedence; missing or invalid mode parameters become `auto`. Without a URL palette, the saved palette and its settings are restored. Malformed URLs, unsupported color counts, and corrupted `localStorage` entries are ignored safely. Other query parameters and the URL hash are preserved when syncing.
+
+## Changing defaults
+
+Palette limits, storage keys (including `hueshift.history.v1` and the 100-entry `PALETTE_HISTORY_LIMIT`), undo depth, and layout breakpoints (stacking, compact pickers, and the right-sidebar docking threshold/width bounds) live in [`src/config.ts`](src/config.ts):
+
+```ts
+export const PALETTE_LIMITS = {
+  min: 2,
+  max: 16,
+  default: 5,
+} as const
+```
+
+Default modes live in [`src/lib/harmonies.ts`](src/lib/harmonies.ts) (`DEFAULT_SETTINGS`), alongside harmony weights, hue families, tone roles/decks, and generated spacing targets (`src/lib/generator.ts`).
+
+## Project structure
+
+```text
+src/
+  App.tsx                    # App shell, toolbar, picker wiring, shortcuts, toasts, sharing
+  App.css                    # Layout, swatch controls, pickers/popovers, responsive rules
+  config.ts                  # Palette limits and layout constants
+  components/
+    Palette.tsx              # Renders the swatches
+    ColorSwatch.tsx          # Hex editor, native picker, lock/copy/remove controls
+    StylePicker.tsx          # Reusable harmony/mood popover + ARIA radio group + glyphs
+    ColorVisionPicker.tsx    # Color vision simulation popover + simulated-sample glyphs
+    ColorVisionBanner.tsx    # Persistent active-simulation banner with exit action
+    PaletteAdjustments.tsx   # Docked adjustments sidebar: sliders, preview/apply/cancel
+    PaletteHistoryPanel.tsx  # Docked history sidebar: entries, select/delete/clear
+    ExtractImageDialog.tsx   # Native modal dialog for image import, count control, preview
+    PaletteInsights.tsx      # Docked insights sidebar: contrast tables/matrix + statistics
+  hooks/
+    usePalette.ts            # Reducer wiring, engine calls, persistence, undo, durable history
+    useViewportWidth.ts      # Window width tracking for layout/sidebar sizing
+    useImageImport.ts        # Window-wide image paste/drop + drop overlay state
+    useTransientFlag.ts      # Timed checkmark/toast-style feedback helper
+  lib/
+    color.ts                 # Hex/RGB/HSL conversions, WCAG luminance, contrast, ink
+    colorVision.ts           # Pure CVD simulation transforms + mode metadata
+    adjustments.ts           # Pure OKLCH adjustment transforms + neutral offsets
+    paletteHistory.ts        # Durable history store, validation, matching, time formatting
+    oklch.ts                 # OKLCH/OKLab conversions, gamut ceiling/mapping, ΔE_OK
+    harmonies.ts             # Mode metadata, hue families, tone roles/decks, weights
+    generator.ts             # Palette + add-color generation engine
+    imageFiles.ts            # Image type/size validation, clipboard + drag helpers
+    imageDecode.ts           # Local decode via createImageBitmap / <img> + canvas
+    imageExtract.ts          # Pure OKLab k-means++ extraction + tonal synthesis
+    insights.ts              # WCAG contrast analysis/statistics + Markdown report formatting
+    layout.ts                # Stage-width layout decisions + sidebar width math
+    paletteState.ts          # Pure reducer, load priority, extraction arrangement, undo
+    urlState.ts              # palette/harmony/mood serialization, parsing, syncing
+    storage.ts               # Safe, validated localStorage helpers (legacy-compatible)
+    clipboard.ts             # Clipboard API with execCommand fallback
+  test/setup.ts              # Testing Library / jest-dom setup (+ dialog polyfill)
+```
+
+### Design notes
+
+- **Undo model:** snapshots store full swatches *and* settings. When restoring, swatches that still exist keep their current lock flag, while restored swatches fall back to the snapshot lock state. Lock toggles never create undo entries. Selecting a mode while everything is locked updates the setting without regenerating or adding history.
+- **Undo vs. durable history:** undo snapshots (`paletteState.history`, cap 50, in-memory) restore prior colors/settings while keeping current locks for surviving swatches. Durable palette history (`hueshift.history.v1`, cap 100, persisted) stores committed palette records independently; restoring a record creates fresh unlocked swatches and pushes the prior state onto the undo stack, so Undo returns the previous swatches and snapshot locks. Undo itself never records durable history, and restoring/deleting/clearing history never duplicates entries.
+- **Settings changes are undoable:** choosing a different harmony or mood regenerates immediately and pushes one snapshot; Undo restores both the previous mode(s) and the previous palette.
+- **Pick persistence:** a native color picker drag creates a live preview for every `input` event but only one undo snapshot.
+- **URL vs. saved state:** if the URL palette equals the locally saved palette, saved locks are kept on reload. A different shared palette opens fully unlocked while applying the URL's harmony/mood settings.
+- **No external services:** color math uses [`culori`](https://culori.github.io), fonts (`Inter` and `JetBrains Mono`) are bundled through `@fontsource-variable`, icons come from `lucide-react`, and everything runs locally.
+
+## Tests
+
+```bash
+npm test
+```
+
+The suite covers OKLCH/OKLab conversion, gamut mapping, and ΔE; harmony families and tone decks; engine determinism, validity, spacing, lock anchoring, and add-color behavior; color vision simulation matrices, achromatopsia, gamut-valid outputs, and view-only palette behavior; palette adjustment identity/hue/saturation/brightness/temperature transforms and lock preservation; durable palette history record/cap/dedupe/delete/clear, validation, persistence/corruption tolerance, match/current logic, and time formatting; image file validation/clipboard helpers; OKLab k-means++ extraction, alpha handling, deterministic synthesis for limited-color images, and exact palette arrangement; WCAG contrast classification/formatting, matrix/pair analysis, hue spread and family coverage, near-duplicate/spacing detection, and Markdown report formatting; URL parameter parsing/building; legacy-compatible storage; reducer/undo/settings/extraction/adjustment/history-restore behavior; clipboard fallbacks; responsive breakpoints; and component interactions such as picker dialogs, keyboard navigation, image extraction dialog flows (errors, locked previews, count growth/shrink, copy, apply, Undo, focus return), global paste/drop import, palette insights (live Space/undo updates, focus/dismissal, copy success/failure), color vision simulation (mode picker, live swatch simulation, legible ink, original hex copying, banner exit, sidebar coexistence, reload reset), palette adjustments (side-panel docking, live preview without URL/storage sync, single undo Apply, Reset/Cancel/Escape discard, locked/all-locked handling, keyboard sliders), palette history (side-panel docking/empty state, commit-point recording, preview non-recording, current badge/timestamps, restore + locks + undo, delete current, clear confirmation, reload and corrupt storage, sidebar switching), inline editing, native picker commit previews, and reload persistence.
+
+## Possible next steps
+
+Drag-to-reorder, export formats (CSS/JSON/PNG), saved palette collections, shade/tint ramps, image crop/eyedropper refinement, and extraction re-roll variations. See [`BACKLOG.md`](BACKLOG.md) for the full backlog.

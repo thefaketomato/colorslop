@@ -1,0 +1,744 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
+import {
+  ChartNoAxesColumn,
+  Check,
+  Dices,
+  History as HistoryIcon,
+  ImagePlus,
+  Link as LinkIcon,
+  Lock,
+  Plus,
+  SlidersHorizontal,
+  Undo2,
+} from 'lucide-react'
+import { ColorVisionBanner } from './components/ColorVisionBanner'
+import { ColorVisionPicker } from './components/ColorVisionPicker'
+import { ExtractImageDialog } from './components/ExtractImageDialog'
+import { Palette } from './components/Palette'
+import {
+  ADJUSTMENTS_SIDEBAR_ID,
+  PaletteAdjustments,
+} from './components/PaletteAdjustments'
+import {
+  HISTORY_SIDEBAR_ID,
+  PaletteHistoryPanel,
+} from './components/PaletteHistoryPanel'
+import { INSIGHTS_SIDEBAR_ID, PaletteInsights } from './components/PaletteInsights'
+import { StylePicker, type PickerKind } from './components/StylePicker'
+import { PALETTE_LIMITS } from './config'
+import { useImageImport } from './hooks/useImageImport'
+import { usePalette } from './hooks/usePalette'
+import { useTransientFlag } from './hooks/useTransientFlag'
+import { useViewportWidth } from './hooks/useViewportWidth'
+import {
+  ZERO_ADJUSTMENTS,
+  adjustSwatches,
+  hasAdjustmentOffsets,
+  type AdjustmentOffsets,
+} from './lib/adjustments'
+import { copyText } from './lib/clipboard'
+import type { ColorVisionMode } from './lib/colorVision'
+import { HARMONY_OPTIONS, MOOD_OPTIONS, type HarmonyMode, type MoodMode } from './lib/harmonies'
+import type { PaletteHistoryRecord } from './lib/paletteHistory'
+import {
+  computeSidebarWidth,
+  computeStageWidth,
+  shouldStackLayout,
+  shouldUseCompactPickers,
+} from './lib/layout'
+import { buildPaletteUrl } from './lib/urlState'
+import './App.css'
+
+interface ToastState {
+  id: number
+  message: string
+}
+
+interface ExtractRequest {
+  id: number
+  file: File | null
+}
+
+type OpenPickerKind = PickerKind | 'vision'
+type SidebarKind = 'insights' | 'adjustments' | 'history'
+
+const TOAST_DURATION = 2400
+
+function detectApplePlatform(): boolean {
+  if (typeof navigator === 'undefined') return false
+  return /mac|iphone|ipad|ipod/i.test(`${navigator.platform ?? ''} ${navigator.userAgent ?? ''}`)
+}
+
+function App() {
+  const {
+    swatches,
+    settings,
+    canUndo,
+    canAdd,
+    canRemove,
+    generate,
+    addColor,
+    applyExtraction,
+    removeColor,
+    toggleLock,
+    setColor,
+    previewColor,
+    commitColorPreview,
+    applyAdjustments,
+    paletteHistory,
+    restoreHistory,
+    deleteHistoryEntry,
+    clearHistory,
+    setHarmony,
+    setMood,
+    undo,
+  } = usePalette()
+
+  const allLocked = swatches.every((swatch) => swatch.locked)
+  const unlockedCount = swatches.reduce((count, swatch) => count + (swatch.locked ? 0 : 1), 0)
+  const viewportWidth = useViewportWidth()
+  const [openSidebar, setOpenSidebar] = useState<SidebarKind | null>(null)
+  const insightsOpen = openSidebar === 'insights'
+  const adjustmentsOpen = openSidebar === 'adjustments'
+  const historyOpen = openSidebar === 'history'
+  const [adjustmentOffsets, setAdjustmentOffsets] = useState<AdjustmentOffsets>(ZERO_ADJUSTMENTS)
+  // View-only color vision simulation; intentionally UI state only (not
+  // persisted, shared, or part of palette undo history).
+  const [visionMode, setVisionMode] = useState<ColorVisionMode>('off')
+  const sidebarWidth = computeSidebarWidth(viewportWidth)
+  const stageWidth = computeStageWidth(viewportWidth, openSidebar !== null)
+  const hasAdjustmentDraft =
+    adjustmentsOpen && !allLocked && hasAdjustmentOffsets(adjustmentOffsets)
+  const displaySwatches = hasAdjustmentDraft
+    ? adjustSwatches(swatches, adjustmentOffsets)
+    : swatches
+  const hasAdjustmentChanges =
+    hasAdjustmentDraft &&
+    displaySwatches.some((swatch, index) => swatch.hex !== swatches[index].hex)
+  const stacked = shouldStackLayout(stageWidth, swatches.length)
+  const compactPickers = shouldUseCompactPickers(stageWidth)
+  // Remember which header layout a picker was opened in. If the layout
+  // changes, the stored flag no longer matches, so the popover closes without
+  // an extra state-sync effect.
+  const [openPicker, setOpenPicker] = useState<{
+    kind: OpenPickerKind
+    compact: boolean
+  } | null>(null)
+  const activePicker = openPicker?.compact === compactPickers ? openPicker.kind : null
+  const [toast, setToast] = useState<ToastState | null>(null)
+  const toastTimerRef = useRef<number | null>(null)
+  const toastIdRef = useRef(0)
+  const [linkCopied, flashLinkCopied] = useTransientFlag(1600)
+  const [extractRequest, setExtractRequest] = useState<ExtractRequest | null>(null)
+  const extractIdRef = useRef(0)
+  const extractButtonRef = useRef<HTMLButtonElement>(null)
+  const insightsTriggerRef = useRef<HTMLButtonElement>(null)
+  const adjustmentsTriggerRef = useRef<HTMLButtonElement>(null)
+  const historyTriggerRef = useRef<HTMLButtonElement>(null)
+  const wasExtractOpenRef = useRef(false)
+
+  const appStyle = { '--sidebar-width': `${sidebarWidth}px` } as CSSProperties
+
+  const notify = useCallback((message: string) => {
+    toastIdRef.current += 1
+    setToast({ id: toastIdRef.current, message })
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null)
+      toastTimerRef.current = null
+    }, TOAST_DURATION)
+  }, [])
+
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
+    },
+    [],
+  )
+
+  const closePicker = useCallback(() => setOpenPicker(null), [])
+  const togglePicker = useCallback(
+    (kind: OpenPickerKind) => {
+      setOpenPicker((current) => {
+        const isActive = current?.compact === compactPickers && current.kind === kind
+        return isActive ? null : { kind, compact: compactPickers }
+      })
+    },
+    [compactPickers],
+  )
+  const resetAdjustments = useCallback(() => {
+    setAdjustmentOffsets(ZERO_ADJUSTMENTS)
+  }, [])
+
+  // One right sidebar at a time. Switching/closing panels also cancels any
+  // uncommitted adjustment preview without creating history.
+  const toggleInsights = useCallback(() => {
+    setAdjustmentOffsets(ZERO_ADJUSTMENTS)
+    setOpenSidebar((current) => (current === 'insights' ? null : 'insights'))
+  }, [])
+  const closeInsights = useCallback(() => {
+    setAdjustmentOffsets(ZERO_ADJUSTMENTS)
+    setOpenSidebar((current) => (current === 'insights' ? null : current))
+  }, [])
+  const toggleAdjustments = useCallback(() => {
+    resetAdjustments()
+    setOpenSidebar((current) => (current === 'adjustments' ? null : 'adjustments'))
+  }, [resetAdjustments])
+  const closeAdjustments = useCallback(() => {
+    resetAdjustments()
+    setOpenSidebar((current) => (current === 'adjustments' ? null : current))
+  }, [resetAdjustments])
+  const toggleHistory = useCallback(() => {
+    resetAdjustments()
+    setOpenSidebar((current) => (current === 'history' ? null : 'history'))
+  }, [resetAdjustments])
+  const closeHistory = useCallback(() => {
+    resetAdjustments()
+    setOpenSidebar((current) => (current === 'history' ? null : current))
+  }, [resetAdjustments])
+
+  const handleAdjustmentChange = useCallback((next: AdjustmentOffsets) => {
+    setAdjustmentOffsets(next)
+  }, [])
+
+  const handleApplyAdjustments = useCallback((): boolean => {
+    const applied = applyAdjustments(adjustmentOffsets)
+    resetAdjustments()
+    if (applied) notify('Adjustments applied')
+    return applied
+  }, [applyAdjustments, adjustmentOffsets, notify, resetAdjustments])
+
+  const handleVisionSelect = useCallback((mode: ColorVisionMode) => {
+    setVisionMode(mode)
+  }, [])
+  const handleVisionExit = useCallback(() => setVisionMode('off'), [])
+
+  const handleGenerate = useCallback(() => {
+    resetAdjustments()
+    if (!generate()) {
+      notify('All colors are locked. Unlock a color to generate.')
+    }
+  }, [generate, notify, resetAdjustments])
+
+  const handleAddColor = useCallback(() => {
+    resetAdjustments()
+    addColor()
+  }, [addColor, resetAdjustments])
+
+  const handleRemoveColor = useCallback(
+    (id: string) => {
+      resetAdjustments()
+      removeColor(id)
+    },
+    [removeColor, resetAdjustments],
+  )
+
+  const handleToggleLock = useCallback(
+    (id: string) => {
+      resetAdjustments()
+      toggleLock(id)
+    },
+    [resetAdjustments, toggleLock],
+  )
+
+  const handleColorChange = useCallback(
+    (id: string, hex: string) => {
+      resetAdjustments()
+      setColor(id, hex)
+    },
+    [resetAdjustments, setColor],
+  )
+
+  const handleColorPreview = useCallback(
+    (id: string, hex: string, recordHistory: boolean) => {
+      resetAdjustments()
+      previewColor(id, hex, recordHistory)
+    },
+    [previewColor, resetAdjustments],
+  )
+
+  const handleColorCommit = useCallback(
+    (id: string, hex: string) => {
+      resetAdjustments()
+      commitColorPreview(id, hex)
+    },
+    [commitColorPreview, resetAdjustments],
+  )
+
+  const handleUndo = useCallback(() => {
+    resetAdjustments()
+    undo()
+  }, [resetAdjustments, undo])
+
+  const handleRestoreHistory = useCallback(
+    (record: PaletteHistoryRecord) => {
+      if (restoreHistory(record)) notify('Palette restored from history')
+    },
+    [notify, restoreHistory],
+  )
+
+  const handleHarmonySelect = useCallback(
+    (harmony: HarmonyMode) => {
+      resetAdjustments()
+      const result = setHarmony(harmony)
+      if (result === 'locked') {
+        notify('All colors are locked. Unlock a color to regenerate.')
+      }
+    },
+    [notify, resetAdjustments, setHarmony],
+  )
+
+  const handleMoodSelect = useCallback(
+    (mood: MoodMode) => {
+      resetAdjustments()
+      const result = setMood(mood)
+      if (result === 'locked') {
+        notify('All colors are locked. Unlock a color to regenerate.')
+      }
+    },
+    [notify, resetAdjustments, setMood],
+  )
+
+  const handleCopyLink = async () => {
+    let url = window.location.href
+    try {
+      url = buildPaletteUrl(
+        window.location.href,
+        swatches.map((swatch) => swatch.hex),
+        settings,
+      )
+    } catch {
+      // Fall back to the current address if URL construction is unavailable.
+    }
+
+    const ok = await copyText(url)
+    if (ok) {
+      flashLinkCopied()
+      notify('Palette link copied')
+    } else {
+      notify("Couldn't copy the link. Copy it from the address bar instead.")
+    }
+  }
+
+  const openExtractDialog = useCallback(
+    (file: File | null) => {
+      if (allLocked) {
+        notify('All colors are locked. Unlock a color to extract colors from an image.')
+        return
+      }
+      // Close an open style picker, but keep the docked side panel open.
+      resetAdjustments()
+      setOpenPicker(null)
+      extractIdRef.current += 1
+      setExtractRequest({ id: extractIdRef.current, file })
+    },
+    [allLocked, notify, resetAdjustments],
+  )
+
+  const imageDropActive = useImageImport({
+    enabled: extractRequest === null,
+    onImageFile: (file) => openExtractDialog(file),
+    onRejected: notify,
+  })
+
+  // Return focus to the Extract button whenever the dialog closes.
+  useEffect(() => {
+    const wasOpen = wasExtractOpenRef.current
+    const isOpen = extractRequest !== null
+    wasExtractOpenRef.current = isOpen
+    if (wasOpen && !isOpen) extractButtonRef.current?.focus()
+  }, [extractRequest])
+
+  const handleExtractClose = useCallback(() => setExtractRequest(null), [])
+
+  const handleExtractApply = useCallback(
+    (extractedColors: string[], targetCount: number): boolean => {
+      resetAdjustments()
+      if (!applyExtraction(extractedColors, targetCount)) return false
+      setExtractRequest(null)
+      notify('Palette updated from image')
+      return true
+    },
+    [applyExtraction, notify, resetAdjustments],
+  )
+
+  const extractOpen = extractRequest !== null
+
+  // Pointer clicks release button focus so the global Space shortcut keeps
+  // generating palettes. Keyboard activation (detail === 0) keeps focus.
+  const handleClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (event.detail === 0) return
+    const target = event.target instanceof Element ? event.target : null
+    const button = target?.closest('button')
+    if (button instanceof HTMLElement) button.blur()
+  }
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null
+
+      // Let inputs handle their own typing, undo and Space key.
+      if (
+        target?.closest(
+          'input, textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]',
+        )
+      ) {
+        return
+      }
+      if (event.defaultPrevented || event.isComposing) return
+      // An open picker or modal dialog owns keyboard interaction until it closes.
+      if (activePicker !== null || extractOpen) return
+
+      const key = event.key.toLowerCase()
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && key === 'z') {
+        event.preventDefault()
+        handleUndo()
+        return
+      }
+
+      if (
+        event.code === 'Space' &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.shiftKey
+      ) {
+        if (event.repeat) return
+        // Keep native Space activation on focused buttons and links.
+        if (target?.closest('button, a, [role="button"], summary')) return
+        event.preventDefault()
+        handleGenerate()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [activePicker, extractOpen, handleGenerate, handleUndo])
+
+  const undoShortcut = detectApplePlatform() ? '⌘Z' : 'Ctrl+Z'
+
+  const harmonyPicker = (
+    <StylePicker
+      kind="harmony"
+      value={settings.harmony}
+      options={HARMONY_OPTIONS}
+      isOpen={activePicker === 'harmony'}
+      onToggle={() => togglePicker('harmony')}
+      onClose={closePicker}
+      onSelect={handleHarmonySelect}
+      onSpaceGenerate={handleGenerate}
+    />
+  )
+
+  const moodPicker = (
+    <StylePicker
+      kind="mood"
+      value={settings.mood}
+      options={MOOD_OPTIONS}
+      isOpen={activePicker === 'mood'}
+      onToggle={() => togglePicker('mood')}
+      onClose={closePicker}
+      onSelect={handleMoodSelect}
+      onSpaceGenerate={handleGenerate}
+    />
+  )
+
+  const visionPicker = (
+    <ColorVisionPicker
+      value={visionMode}
+      isOpen={activePicker === 'vision'}
+      onToggle={() => togglePicker('vision')}
+      onClose={closePicker}
+      onSelect={handleVisionSelect}
+      onSpaceGenerate={handleGenerate}
+    />
+  )
+
+  const adjustmentsButton = (
+    <button
+      ref={adjustmentsTriggerRef}
+      type="button"
+      className="btn btn--icon adjustments-trigger"
+      aria-label="Palette adjustments"
+      title="Palette adjustments — hue, saturation, brightness & temperature"
+      aria-expanded={adjustmentsOpen}
+      aria-controls={adjustmentsOpen ? ADJUSTMENTS_SIDEBAR_ID : undefined}
+      onClick={toggleAdjustments}
+    >
+      <SlidersHorizontal size={18} strokeWidth={2.1} aria-hidden="true" />
+    </button>
+  )
+
+  const historyButton = (
+    <button
+      ref={historyTriggerRef}
+      type="button"
+      className="btn btn--icon history-trigger"
+      aria-label="Palette history"
+      title="Palette history — saved palettes"
+      aria-expanded={historyOpen}
+      aria-controls={historyOpen ? HISTORY_SIDEBAR_ID : undefined}
+      onClick={toggleHistory}
+    >
+      <HistoryIcon size={18} strokeWidth={2.1} aria-hidden="true" />
+    </button>
+  )
+
+  const insightsButton = (
+    <button
+      ref={insightsTriggerRef}
+      type="button"
+      className="btn btn--icon insights-trigger"
+      aria-label="Palette insights"
+      title="Palette insights — contrast & statistics"
+      aria-expanded={insightsOpen}
+      aria-controls={insightsOpen ? INSIGHTS_SIDEBAR_ID : undefined}
+      onClick={toggleInsights}
+    >
+      <ChartNoAxesColumn size={18} strokeWidth={2.1} aria-hidden="true" />
+    </button>
+  )
+
+  const generateButton = (
+    <button
+      type="button"
+      className="btn btn--generate"
+      onClick={handleGenerate}
+      title="Generate a new palette (Space)"
+      aria-label="Generate"
+      aria-keyshortcuts="Space"
+    >
+      <Dices size={17} strokeWidth={2.3} aria-hidden="true" />
+      <span>Generate</span>
+    </button>
+  )
+
+  const addButton = (
+    <button
+      type="button"
+      className="btn btn--icon"
+      onClick={handleAddColor}
+      disabled={!canAdd}
+      aria-label="Add a color"
+      title={canAdd ? 'Add a color' : `Maximum of ${PALETTE_LIMITS.max} colors reached`}
+    >
+      <Plus size={19} strokeWidth={2.3} aria-hidden="true" />
+    </button>
+  )
+
+  const extractButton = (
+    <button
+      ref={extractButtonRef}
+      type="button"
+      className="btn btn--icon"
+      onClick={() => openExtractDialog(null)}
+      aria-label="Extract colors from image"
+      title="Extract colors from image"
+    >
+      <ImagePlus size={18} strokeWidth={2.1} aria-hidden="true" />
+    </button>
+  )
+
+  const undoButton = (
+    <button
+      type="button"
+      className="btn btn--icon"
+      onClick={handleUndo}
+      disabled={!canUndo}
+      aria-label="Undo last change"
+      title={canUndo ? `Undo (${undoShortcut})` : 'Nothing to undo'}
+      aria-keyshortcuts="Control+Z Meta+Z"
+    >
+      <Undo2 size={18} strokeWidth={2.2} aria-hidden="true" />
+    </button>
+  )
+
+  const shareButton = (
+    <button
+      type="button"
+      className="btn btn--share"
+      onClick={handleCopyLink}
+      aria-label={linkCopied ? 'Palette link copied' : 'Copy link to this palette'}
+      title="Copy palette link"
+    >
+      {linkCopied ? (
+        <Check size={17} strokeWidth={2.6} aria-hidden="true" />
+      ) : (
+        <LinkIcon size={17} strokeWidth={2.2} aria-hidden="true" />
+      )}
+      <span className="btn__label--share">{linkCopied ? 'Link copied' : 'Copy link'}</span>
+    </button>
+  )
+
+  return (
+    <div
+      className={`app ${stacked ? 'app--stacked' : 'app--columns'}${insightsOpen ? ' app--insights-open' : ''}${adjustmentsOpen ? ' app--adjustments-open' : ''}${historyOpen ? ' app--history-open' : ''}`}
+      data-count={swatches.length}
+      style={appStyle}
+      onClickCapture={handleClickCapture}
+    >
+      <h1 className="sr-only">Hueshift color palette generator</h1>
+
+      <div className="stage">
+        <header className={`topbar${compactPickers ? ' topbar--compact-pickers' : ''}`}>
+        <div className="brand">
+          <span className="brand__mark" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
+          <span className="brand__name">Hueshift</span>
+        </div>
+
+        {compactPickers ? (
+          <>
+            <div className="toolbar" role="group" aria-label="Palette actions">
+              {generateButton}
+              <span className="toolbar__divider" aria-hidden="true" />
+              {addButton}
+              {extractButton}
+              {historyButton}
+              {adjustmentsButton}
+              {insightsButton}
+              {undoButton}
+              {shareButton}
+            </div>
+            <div className="picker-row">
+              {harmonyPicker}
+              {moodPicker}
+              {visionPicker}
+            </div>
+          </>
+        ) : (
+          <div className="toolbar" role="group" aria-label="Palette actions">
+            {harmonyPicker}
+            {moodPicker}
+            <span className="toolbar__divider" aria-hidden="true" />
+            {generateButton}
+            <span className="toolbar__divider" aria-hidden="true" />
+            {addButton}
+            {extractButton}
+            {visionPicker}
+            {historyButton}
+            {adjustmentsButton}
+            {insightsButton}
+            {undoButton}
+            {shareButton}
+          </div>
+        )}
+      </header>
+
+      {visionMode !== 'off' && (
+        <ColorVisionBanner mode={visionMode} onExit={handleVisionExit} />
+      )}
+
+      <Palette
+        swatches={displaySwatches}
+        stacked={stacked}
+        canRemove={canRemove}
+        visionMode={visionMode}
+        onToggleLock={handleToggleLock}
+        onColorChange={handleColorChange}
+        onColorPreview={handleColorPreview}
+        onColorCommit={handleColorCommit}
+        onRemove={handleRemoveColor}
+        onNotify={notify}
+      />
+
+        {!stacked && (
+          <div
+            className={`shortcut-hint${toast ? ' shortcut-hint--hidden' : ''}`}
+            aria-hidden="true"
+          >
+            {allLocked ? (
+              <>
+                <Lock size={13} strokeWidth={2.3} />
+                <span>All colors locked — unlock one to generate</span>
+              </>
+            ) : (
+              <>
+                <kbd>Space</kbd>
+                <span>to generate</span>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {insightsOpen && (
+        <PaletteInsights
+          swatches={swatches}
+          settings={settings}
+          onClose={closeInsights}
+          triggerRef={insightsTriggerRef}
+        />
+      )}
+
+      {adjustmentsOpen && (
+        <PaletteAdjustments
+          offsets={adjustmentOffsets}
+          swatchCount={swatches.length}
+          unlockedCount={unlockedCount}
+          allLocked={allLocked}
+          hasChanges={hasAdjustmentChanges}
+          onChange={handleAdjustmentChange}
+          onApply={handleApplyAdjustments}
+          onReset={resetAdjustments}
+          onCancel={closeAdjustments}
+          triggerRef={adjustmentsTriggerRef}
+        />
+      )}
+
+      {historyOpen && (
+        <PaletteHistoryPanel
+          entries={paletteHistory}
+          colors={swatches.map((swatch) => swatch.hex)}
+          settings={settings}
+          onSelectEntry={handleRestoreHistory}
+          onDeleteEntry={deleteHistoryEntry}
+          onClearHistory={clearHistory}
+          onClose={closeHistory}
+          triggerRef={historyTriggerRef}
+        />
+      )}
+
+      {imageDropActive && (
+        <div className="drop-overlay" aria-hidden="true">
+          <div className="drop-overlay__card">
+            <span className="drop-overlay__icon">
+              <ImagePlus size={24} strokeWidth={2} />
+            </span>
+            <span className="drop-overlay__title">Drop an image to extract colors</span>
+            <span className="drop-overlay__hint">
+              PNG, JPEG, WebP, or GIF · processed in your browser
+            </span>
+          </div>
+        </div>
+      )}
+
+      {extractRequest && (
+        <ExtractImageDialog
+          key={extractRequest.id}
+          initialFile={extractRequest.file}
+          swatches={swatches}
+          onClose={handleExtractClose}
+          onApply={handleExtractApply}
+        />
+      )}
+
+      <div className="toast-region" role="status" aria-live="polite" aria-atomic="true">
+        {toast && (
+          <div key={toast.id} className="toast">
+            <span className="toast__dot" aria-hidden="true" />
+            <span>{toast.message}</span>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export default App

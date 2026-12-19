@@ -1,0 +1,335 @@
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { PALETTE_LIMITS } from '../config'
+import { adjustSwatches, type AdjustmentOffsets } from '../lib/adjustments'
+import { normalizeHex } from '../lib/color'
+import { generateAdditionalColor, generatePalette } from '../lib/generator'
+import {
+  isHarmonyMode,
+  isMoodMode,
+  type HarmonyMode,
+  type MoodMode,
+  type PaletteSettings,
+} from '../lib/harmonies'
+import {
+  clearHistoryEntries,
+  deleteHistoryEntry as removeHistoryEntry,
+  readStoredHistory,
+  recordHistoryEntry,
+  saveStoredHistory,
+  type PaletteHistoryRecord,
+} from '../lib/paletteHistory'
+import { arrangeExtraction, createInitialState, paletteReducer, settingsEqual } from '../lib/paletteState'
+import { readStoredPalette, saveStoredPalette } from '../lib/storage'
+import { parsePaletteParams, parseSettingsParams, syncPaletteToUrl } from '../lib/urlState'
+
+/** Outcome of choosing a harmony or mood from a picker. */
+export type SettingsApplyResult = 'unchanged' | 'locked' | 'regenerated'
+
+function readInitialState() {
+  if (typeof window === 'undefined') {
+    return createInitialState({ urlColors: null, saved: null })
+  }
+  const search = window.location.search
+  return createInitialState({
+    urlColors: parsePaletteParams(search),
+    urlSettings: parseSettingsParams(search),
+    saved: readStoredPalette(),
+  })
+}
+
+export function usePalette() {
+  const [state, dispatch] = useReducer(paletteReducer, undefined, readInitialState)
+  const { swatches, settings, history } = state
+  const [paletteHistory, setPaletteHistory] = useState<PaletteHistoryRecord[]>(() =>
+    typeof window === 'undefined' ? [] : readStoredHistory(),
+  )
+
+  // Event handlers read the latest state through a ref so callbacks stay
+  // referentially stable (important for the native color picker listeners).
+  const latestRef = useRef({ swatches, settings })
+  useEffect(() => {
+    latestRef.current = { swatches, settings }
+  }, [swatches, settings])
+
+  // Keep the URL and local storage in sync with every palette/settings change.
+  useEffect(() => {
+    const colors = swatches.map((swatch) => swatch.hex)
+    const locked = swatches.map((swatch) => swatch.locked)
+    syncPaletteToUrl(colors, settings)
+    saveStoredPalette({
+      colors,
+      locked,
+      harmony: settings.harmony,
+      mood: settings.mood,
+    })
+  }, [swatches, settings])
+
+  // Persist durable palette history separately from the in-memory undo stack.
+  useEffect(() => {
+    saveStoredHistory(paletteHistory)
+  }, [paletteHistory])
+
+  const recordHistory = useCallback(
+    (colors: readonly string[], paletteSettings: PaletteSettings) => {
+      setPaletteHistory((entries) =>
+        recordHistoryEntry(entries, {
+          colors,
+          harmony: paletteSettings.harmony,
+          mood: paletteSettings.mood,
+        }),
+      )
+    },
+    [],
+  )
+
+  const generate = useCallback((): boolean => {
+    const latest = latestRef.current
+    if (latest.swatches.every((swatch) => swatch.locked)) return false
+
+    const result = generatePalette({
+      swatches: latest.swatches,
+      harmony: latest.settings.harmony,
+      mood: latest.settings.mood,
+    })
+    const nextColors = latest.swatches.map((swatch, index) =>
+      swatch.locked ? swatch.hex : (result.colors[index] ?? swatch.hex),
+    )
+    dispatch({ type: 'generate', candidates: result.colors })
+    if (nextColors.some((hex, index) => hex !== latest.swatches[index].hex)) {
+      recordHistory(nextColors, latest.settings)
+    }
+    return true
+  }, [recordHistory])
+
+  const applySettings = useCallback(
+    (patch: Partial<PaletteSettings>): SettingsApplyResult => {
+      const latest = latestRef.current
+      const next = { ...latest.settings, ...patch }
+      if (settingsEqual(latest.settings, next)) return 'unchanged'
+
+      const hasUnlocked = latest.swatches.some((swatch) => !swatch.locked)
+      if (!hasUnlocked) {
+        dispatch({ type: 'applySettings', settings: next, candidates: null })
+        return 'locked'
+      }
+
+      const result = generatePalette({
+        swatches: latest.swatches,
+        harmony: next.harmony,
+        mood: next.mood,
+      })
+      const nextColors = latest.swatches.map((swatch, index) =>
+        swatch.locked ? swatch.hex : (result.colors[index] ?? swatch.hex),
+      )
+      dispatch({ type: 'applySettings', settings: next, candidates: result.colors })
+      recordHistory(nextColors, next)
+      return 'regenerated'
+    },
+    [recordHistory],
+  )
+
+  const setHarmony = useCallback(
+    (harmony: HarmonyMode) => applySettings({ harmony }),
+    [applySettings],
+  )
+
+  const setMood = useCallback((mood: MoodMode) => applySettings({ mood }), [applySettings])
+
+  const addColor = useCallback((): boolean => {
+    const latest = latestRef.current
+    if (latest.swatches.length >= PALETTE_LIMITS.max) return false
+
+    const result = generateAdditionalColor({
+      colors: latest.swatches.map((swatch) => swatch.hex),
+      harmony: latest.settings.harmony,
+      mood: latest.settings.mood,
+    })
+    const nextColors = [...latest.swatches.map((swatch) => swatch.hex), result.hex]
+    dispatch({ type: 'addColor', hex: result.hex })
+    recordHistory(nextColors, latest.settings)
+    return true
+  }, [recordHistory])
+
+  const applyExtraction = useCallback(
+    (extractedColors: readonly string[], targetCount: number): boolean => {
+      const latest = latestRef.current
+      if (latest.swatches.every((swatch) => swatch.locked)) return false
+
+      const normalized: string[] = []
+      for (const rawHex of extractedColors) {
+        const hex = normalizeHex(rawHex)
+        if (!hex) return false
+        normalized.push(hex)
+      }
+
+      const lockedCount = latest.swatches.filter((swatch) => swatch.locked).length
+      const minimumTarget = Math.max(PALETTE_LIMITS.min, lockedCount + 1)
+      if (
+        !Number.isInteger(targetCount) ||
+        targetCount < minimumTarget ||
+        targetCount > PALETTE_LIMITS.max
+      ) {
+        return false
+      }
+      if (normalized.length !== targetCount - lockedCount) return false
+      const slots = arrangeExtraction(latest.swatches, normalized, targetCount)
+      if (slots.length === 0) return false
+
+      const finalColors = slots.map((slot) => slot.hex)
+      const currentColors = latest.swatches.map((swatch) => swatch.hex)
+      dispatch({ type: 'applyExtraction', extracted: normalized, targetCount })
+      if (
+        finalColors.length !== currentColors.length ||
+        finalColors.some((hex, index) => hex !== currentColors[index])
+      ) {
+        recordHistory(finalColors, latest.settings)
+      }
+      return true
+    },
+    [recordHistory],
+  )
+
+  const removeColor = useCallback(
+    (id: string) => {
+      const latest = latestRef.current
+      if (latest.swatches.length <= PALETTE_LIMITS.min) return
+      if (!latest.swatches.some((swatch) => swatch.id === id)) return
+      const nextSwatches = latest.swatches.filter((swatch) => swatch.id !== id)
+      dispatch({ type: 'removeColor', id })
+      recordHistory(
+        nextSwatches.map((swatch) => swatch.hex),
+        latest.settings,
+      )
+    },
+    [recordHistory],
+  )
+
+  const toggleLock = useCallback((id: string) => {
+    dispatch({ type: 'toggleLock', id })
+  }, [])
+
+  const setColor = useCallback(
+    (id: string, hex: string) => {
+      const normalized = normalizeHex(hex)
+      if (!normalized) return
+      const latest = latestRef.current
+      const current = latest.swatches.find((swatch) => swatch.id === id)
+      if (!current || current.hex === normalized) return
+      const nextColors = latest.swatches.map((swatch) =>
+        swatch.id === id ? normalized : swatch.hex,
+      )
+      dispatch({ type: 'setColor', id, hex: normalized })
+      recordHistory(nextColors, latest.settings)
+    },
+    [recordHistory],
+  )
+
+  /** Live update from the native color picker; records a single undo entry. */
+  const previewColor = useCallback((id: string, hex: string, recordHistoryFlag: boolean) => {
+    const normalized = normalizeHex(hex)
+    if (normalized) {
+      dispatch({ type: 'previewColor', id, hex: normalized, recordHistory: recordHistoryFlag })
+    }
+  }, [])
+
+  /**
+   * Finalizes a native color-picker session: the undo snapshot was already
+   * recorded on the first preview input, so here we only record the final
+   * palette in durable history once.
+   */
+  const commitColorPreview = useCallback(
+    (id: string, hex: string) => {
+      const normalized = normalizeHex(hex)
+      if (!normalized) return
+      const latest = latestRef.current
+      const target = latest.swatches.find((swatch) => swatch.id === id)
+      if (!target) return
+      const nextColors = latest.swatches.map((swatch) =>
+        swatch.id === id ? normalized : swatch.hex,
+      )
+      if (target.hex !== normalized) {
+        dispatch({ type: 'previewColor', id, hex: normalized, recordHistory: false })
+      }
+      recordHistory(nextColors, latest.settings)
+    },
+    [recordHistory],
+  )
+
+  /**
+   * Commits a full adjustment session as one undo entry. Locked swatches stay
+   * untouched, and an adjustment that changes nothing returns false so no
+   * no-op snapshot or history entry is recorded.
+   */
+  const applyAdjustments = useCallback(
+    (offsets: AdjustmentOffsets): boolean => {
+      const latest = latestRef.current
+      if (latest.swatches.every((swatch) => swatch.locked)) return false
+
+      const adjusted = adjustSwatches(latest.swatches, offsets).map((swatch) => swatch.hex)
+      if (adjusted.every((hex, index) => hex === latest.swatches[index].hex)) return false
+
+      dispatch({ type: 'applyAdjustments', colors: adjusted })
+      recordHistory(adjusted, latest.settings)
+      return true
+    },
+    [recordHistory],
+  )
+
+  /**
+   * Restores a durable history entry as an undoable palette change. Restoring
+   * itself does not add a new history entry; locks reset to unlocked.
+   */
+  const restoreHistory = useCallback((record: PaletteHistoryRecord): boolean => {
+    if (!isHarmonyMode(record.harmony) || !isMoodMode(record.mood)) return false
+    const colors: string[] = []
+    for (const rawHex of record.colors) {
+      const hex = normalizeHex(rawHex)
+      if (!hex) return false
+      colors.push(hex)
+    }
+    if (colors.length < PALETTE_LIMITS.min || colors.length > PALETTE_LIMITS.max) return false
+
+    dispatch({
+      type: 'restoreHistory',
+      colors,
+      settings: { harmony: record.harmony, mood: record.mood },
+    })
+    return true
+  }, [])
+
+  const deleteHistoryEntry = useCallback((id: string) => {
+    setPaletteHistory((entries) => removeHistoryEntry(entries, id))
+  }, [])
+
+  const clearHistory = useCallback(() => {
+    setPaletteHistory(clearHistoryEntries())
+  }, [])
+
+  const undo = useCallback(() => {
+    dispatch({ type: 'undo' })
+  }, [])
+
+  return {
+    swatches,
+    settings,
+    canUndo: history.length > 0,
+    canAdd: swatches.length < PALETTE_LIMITS.max,
+    canRemove: swatches.length > PALETTE_LIMITS.min,
+    paletteHistory,
+    generate,
+    addColor,
+    applyExtraction,
+    removeColor,
+    toggleLock,
+    setColor,
+    previewColor,
+    commitColorPreview,
+    applyAdjustments,
+    restoreHistory,
+    deleteHistoryEntry,
+    clearHistory,
+    setHarmony,
+    setMood,
+    undo,
+  }
+}

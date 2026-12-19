@@ -1,0 +1,654 @@
+import { describe, expect, it } from 'vitest'
+import { HISTORY_LIMIT, PALETTE_LIMITS } from '../config'
+import { DEFAULT_SETTINGS, type PaletteSettings } from './harmonies'
+import {
+  arrangeExtraction,
+  createInitialState,
+  createInitialSwatches,
+  newSwatch,
+  paletteReducer,
+  settingsEqual,
+} from './paletteState'
+import type { PaletteState, Swatch } from './paletteState'
+
+function stateFrom(swatches: Swatch[], settings: PaletteSettings = { ...DEFAULT_SETTINGS }): PaletteState {
+  return { swatches, settings, history: [] }
+}
+
+function fixedSwatches(hexes: string[], locked: boolean[] = []): Swatch[] {
+  return hexes.map((hex, index) => newSwatch(hex, locked[index] ?? false))
+}
+
+const PALETTE = ['#FF0000', '#00FF00', '#0000FF', '#FFFF00', '#FF00FF']
+const TRIADIC: PaletteSettings = { harmony: 'triadic', mood: 'balanced' }
+const CANDIDATES = ['#AAAAAA', '#BBBBBB', '#CCCCCC', '#DDDDDD', '#EEEEEE']
+
+describe('createInitialSwatches', () => {
+  it('uses a URL palette and opens it unlocked when it differs from storage', () => {
+    const saved = {
+      colors: ['#111111', '#222222'],
+      locked: [true, true],
+      harmony: 'triadic' as const,
+      mood: 'vivid' as const,
+    }
+    const swatches = createInitialSwatches({ urlColors: ['#FF0000', '#00FF00', '#0000FF'], saved })
+    expect(swatches.map((swatch) => swatch.hex)).toEqual(['#FF0000', '#00FF00', '#0000FF'])
+    expect(swatches.every((swatch) => !swatch.locked)).toBe(true)
+  })
+
+  it('keeps saved locks when the URL palette matches saved colors', () => {
+    const saved = {
+      colors: ['#FF0000', '#00FF00'],
+      locked: [true, false],
+      harmony: 'auto' as const,
+      mood: 'auto' as const,
+    }
+    const swatches = createInitialSwatches({ urlColors: ['#FF0000', '#00FF00'], saved })
+    expect(swatches.map((swatch) => swatch.locked)).toEqual([true, false])
+  })
+
+  it('falls back to the saved palette when there is no URL palette', () => {
+    const saved = {
+      colors: ['#ABCDEF', '#123456'],
+      locked: [false, true],
+      harmony: 'auto' as const,
+      mood: 'auto' as const,
+    }
+    const swatches = createInitialSwatches({ urlColors: null, saved })
+    expect(swatches.map((swatch) => swatch.hex)).toEqual(['#ABCDEF', '#123456'])
+    expect(swatches.map((swatch) => swatch.locked)).toEqual([false, true])
+  })
+
+  it('generates the default number of unique colors when nothing is available', () => {
+    const swatches = createInitialSwatches({ urlColors: null, saved: null, random: () => 0.4 })
+    expect(swatches).toHaveLength(PALETTE_LIMITS.default)
+    for (const swatch of swatches) {
+      expect(swatch.hex).toMatch(/^#[0-9A-F]{6}$/)
+      expect(swatch.locked).toBe(false)
+    }
+    expect(new Set(swatches.map((swatch) => swatch.hex)).size).toBe(PALETTE_LIMITS.default)
+  })
+})
+
+describe('createInitialState settings precedence', () => {
+  const saved = {
+    colors: ['#ABCDEF', '#123456'],
+    locked: [false, true],
+    harmony: 'monochromatic' as const,
+    mood: 'moody' as const,
+  }
+
+  it('uses URL settings when a URL palette is present', () => {
+    const state = createInitialState({
+      urlColors: ['#FF0000', '#00FF00'],
+      urlSettings: TRIADIC,
+      saved: null,
+    })
+    expect(state.settings).toEqual(TRIADIC)
+    expect(state.history).toEqual([])
+  })
+
+  it('defaults to Auto/Auto for a URL palette without settings, even if storage differs', () => {
+    const state = createInitialState({
+      urlColors: ['#FF0000', '#00FF00'],
+      saved: { ...saved, colors: ['#FF0000', '#00FF00'], locked: [false, false] },
+    })
+    expect(state.settings).toEqual(DEFAULT_SETTINGS)
+    expect(state.swatches.map((swatch) => swatch.hex)).toEqual(['#FF0000', '#00FF00'])
+  })
+
+  it('uses saved settings and locks when there is no URL palette', () => {
+    const state = createInitialState({ urlColors: null, saved })
+    expect(state.settings).toEqual({ harmony: 'monochromatic', mood: 'moody' })
+    expect(state.swatches.map((swatch) => swatch.hex)).toEqual(['#ABCDEF', '#123456'])
+    expect(state.swatches.map((swatch) => swatch.locked)).toEqual([false, true])
+  })
+
+  it('uses Auto/Auto and a generated palette when nothing is saved', () => {
+    const state = createInitialState({ urlColors: null, saved: null, random: () => 0.2 })
+    expect(state.settings).toEqual(DEFAULT_SETTINGS)
+    expect(state.swatches).toHaveLength(PALETTE_LIMITS.default)
+    expect(state.history).toEqual([])
+  })
+})
+
+describe('paletteReducer', () => {
+  it('generates only unlocked colors and records history with settings', () => {
+    const state = stateFrom(fixedSwatches(PALETTE, [true, false, false, false, false]), TRIADIC)
+    const next = paletteReducer(state, { type: 'generate', candidates: CANDIDATES })
+    expect(next.swatches.map((swatch) => swatch.hex)).toEqual([
+      '#FF0000',
+      '#BBBBBB',
+      '#CCCCCC',
+      '#DDDDDD',
+      '#EEEEEE',
+    ])
+    expect(next.settings).toEqual(TRIADIC)
+    expect(next.history).toHaveLength(1)
+    expect(next.history[0].swatches.map((swatch) => swatch.hex)).toEqual(PALETTE)
+    expect(next.history[0].settings).toEqual(TRIADIC)
+  })
+
+  it('does nothing when every color is locked', () => {
+    const state = stateFrom(fixedSwatches(['#FF0000', '#00FF00'], [true, true]))
+    const next = paletteReducer(state, { type: 'generate', candidates: ['#111111', '#222222'] })
+    expect(next).toBe(state)
+  })
+
+  it('does nothing when generated candidates match the current colors', () => {
+    const state = stateFrom(fixedSwatches(['#FF0000', '#00FF00']))
+    const next = paletteReducer(state, { type: 'generate', candidates: ['#FF0000', '#00FF00'] })
+    expect(next).toBe(state)
+  })
+
+  it('applies settings and regenerated candidates together with one undo snapshot', () => {
+    const state = stateFrom(fixedSwatches(PALETTE, [true, false, false, false, false]))
+    const next = paletteReducer(state, {
+      type: 'applySettings',
+      settings: TRIADIC,
+      candidates: CANDIDATES,
+    })
+
+    expect(next.settings).toEqual(TRIADIC)
+    expect(next.swatches[0].hex).toBe('#FF0000')
+    expect(next.swatches.slice(1).map((swatch) => swatch.hex)).toEqual(CANDIDATES.slice(1))
+    expect(next.history).toHaveLength(1)
+    expect(next.history[0].settings).toEqual(DEFAULT_SETTINGS)
+    expect(next.history[0].swatches.map((swatch) => swatch.hex)).toEqual(PALETTE)
+  })
+
+  it('ignores a settings action that does not change anything', () => {
+    const state = stateFrom(fixedSwatches(PALETTE), TRIADIC)
+    expect(
+      paletteReducer(state, { type: 'applySettings', settings: { ...TRIADIC }, candidates: CANDIDATES }),
+    ).toBe(state)
+  })
+
+  it('updates settings only (no history) when candidates are null or every color is locked', () => {
+    const unlockedState = stateFrom(fixedSwatches(PALETTE))
+    const settingsOnly = paletteReducer(unlockedState, {
+      type: 'applySettings',
+      settings: TRIADIC,
+      candidates: null,
+    })
+    expect(settingsOnly.settings).toEqual(TRIADIC)
+    expect(settingsOnly.swatches).toBe(unlockedState.swatches)
+    expect(settingsOnly.history).toHaveLength(0)
+
+    const lockedState = stateFrom(fixedSwatches(['#FF0000', '#00FF00'], [true, true]))
+    const lockedOnly = paletteReducer(lockedState, {
+      type: 'applySettings',
+      settings: TRIADIC,
+      candidates: ['#111111', '#222222'],
+    })
+    expect(lockedOnly.settings).toEqual(TRIADIC)
+    expect(lockedOnly.swatches).toBe(lockedState.swatches)
+    expect(lockedOnly.history).toHaveLength(0)
+  })
+
+  it('restores both the previous settings and colors on undo', () => {
+    let state = stateFrom(fixedSwatches(PALETTE), {
+      harmony: 'triadic',
+      mood: 'vivid',
+    })
+    state = paletteReducer(state, {
+      type: 'applySettings',
+      settings: { harmony: 'analogous', mood: 'vivid' },
+      candidates: CANDIDATES,
+    })
+    expect(state.history).toHaveLength(1)
+
+    const undone = paletteReducer(state, { type: 'undo' })
+    expect(undone.swatches.map((swatch) => swatch.hex)).toEqual(PALETTE)
+    expect(undone.settings).toEqual({ harmony: 'triadic', mood: 'vivid' })
+    expect(undone.history).toHaveLength(0)
+  })
+
+  it('sets a color once and skips no-op edits', () => {
+    const state = stateFrom(fixedSwatches(['#FF0000', '#00FF00']))
+    const first = state.swatches[0]
+    const updated = paletteReducer(state, { type: 'setColor', id: first.id, hex: '#123456' })
+    expect(updated.swatches[0].hex).toBe('#123456')
+    expect(updated.history).toHaveLength(1)
+
+    const same = paletteReducer(updated, { type: 'setColor', id: first.id, hex: '#123456' })
+    expect(same).toBe(updated)
+    expect(paletteReducer(updated, { type: 'setColor', id: 'missing', hex: '#000000' })).toBe(updated)
+  })
+
+  it('previews picker colors with a single history snapshot', () => {
+    const state = stateFrom(fixedSwatches(['#FF0000', '#00FF00']))
+    const id = state.swatches[0].id
+    const first = paletteReducer(state, { type: 'previewColor', id, hex: '#111111', recordHistory: true })
+    const second = paletteReducer(first, { type: 'previewColor', id, hex: '#222222', recordHistory: false })
+    const third = paletteReducer(second, { type: 'previewColor', id, hex: '#333333', recordHistory: false })
+
+    expect(third.swatches[0].hex).toBe('#333333')
+    expect(third.history).toHaveLength(1)
+    expect(third.history[0].swatches[0].hex).toBe('#FF0000')
+  })
+
+  it('keeps lock changes through undo and never records lock toggles as history', () => {
+    let state = stateFrom(fixedSwatches(PALETTE, [true, false, false, false, false]))
+    state = paletteReducer(state, { type: 'toggleLock', id: state.swatches[1].id })
+    expect(state.swatches[1].locked).toBe(true)
+    expect(state.history).toHaveLength(0)
+
+    state = paletteReducer(state, { type: 'generate', candidates: CANDIDATES })
+    expect(state.swatches[1].hex).toBe('#00FF00')
+
+    // Lock a different swatch after generating; undo should keep that lock.
+    state = paletteReducer(state, { type: 'toggleLock', id: state.swatches[2].id })
+    const undone = paletteReducer(state, { type: 'undo' })
+    expect(undone.swatches.map((swatch) => swatch.hex)).toEqual(PALETTE)
+    expect(undone.swatches.map((swatch) => swatch.locked)).toEqual([true, true, true, false, false])
+  })
+
+  it('keeps locks toggled after a settings change when undoing it', () => {
+    let state = stateFrom(fixedSwatches(PALETTE), { harmony: 'auto', mood: 'auto' })
+    state = paletteReducer(state, {
+      type: 'applySettings',
+      settings: TRIADIC,
+      candidates: CANDIDATES,
+    })
+    state = paletteReducer(state, { type: 'toggleLock', id: state.swatches[1].id })
+    const undone = paletteReducer(state, { type: 'undo' })
+
+    expect(undone.settings).toEqual(DEFAULT_SETTINGS)
+    expect(undone.swatches.map((swatch) => swatch.hex)).toEqual(PALETTE)
+    expect(undone.swatches[1].locked).toBe(true)
+  })
+
+  it('adds colors up to the maximum and removes down to the minimum', () => {
+    const minimum = stateFrom(fixedSwatches(['#111111', '#222222']))
+    const cannotRemove = paletteReducer(minimum, { type: 'removeColor', id: minimum.swatches[0].id })
+    expect(cannotRemove).toBe(minimum)
+
+    const added = paletteReducer(minimum, { type: 'addColor', hex: '#333333' })
+    expect(added.swatches).toHaveLength(3)
+    expect(added.history).toHaveLength(1)
+
+    const full = stateFrom(fixedSwatches(Array.from({ length: PALETTE_LIMITS.max }, () => '#ABCDEF')))
+    expect(paletteReducer(full, { type: 'addColor', hex: '#123456' })).toBe(full)
+  })
+
+  it('undoes add and remove operations while keeping locks aligned to swatches', () => {
+    let state = stateFrom(fixedSwatches(['#111111', '#222222', '#333333'], [false, false, true]))
+    const first = state.swatches[0]
+    state = paletteReducer(state, { type: 'removeColor', id: first.id })
+    expect(state.swatches.map((swatch) => swatch.hex)).toEqual(['#222222', '#333333'])
+
+    // Lock #222222 after removing the first swatch.
+    state = paletteReducer(state, { type: 'toggleLock', id: state.swatches[0].id })
+    const undone = paletteReducer(state, { type: 'undo' })
+    expect(undone.swatches.map((swatch) => swatch.hex)).toEqual(['#111111', '#222222', '#333333'])
+    expect(undone.swatches.map((swatch) => swatch.locked)).toEqual([false, true, true])
+
+    const added = paletteReducer(undone, { type: 'addColor', hex: '#444444' })
+    const afterUndoAdd = paletteReducer(added, { type: 'undo' })
+    expect(afterUndoAdd.swatches).toHaveLength(3)
+  })
+
+  it('undoes multiple steps in order and ignores undo when history is empty', () => {
+    let state = stateFrom(fixedSwatches(['#111111', '#222222']))
+    expect(paletteReducer(state, { type: 'undo' })).toBe(state)
+
+    state = paletteReducer(state, { type: 'setColor', id: state.swatches[0].id, hex: '#AAAAAA' })
+    state = paletteReducer(state, { type: 'setColor', id: state.swatches[1].id, hex: '#BBBBBB' })
+    state = paletteReducer(state, { type: 'undo' })
+    expect(state.swatches.map((swatch) => swatch.hex)).toEqual(['#AAAAAA', '#222222'])
+    state = paletteReducer(state, { type: 'undo' })
+    expect(state.swatches.map((swatch) => swatch.hex)).toEqual(['#111111', '#222222'])
+    expect(state.history).toHaveLength(0)
+  })
+
+  it('caps history at the configured limit', () => {
+    let state = stateFrom(fixedSwatches(['#111111', '#222222']))
+    const id = state.swatches[0].id
+    for (let index = 0; index < HISTORY_LIMIT + 10; index += 1) {
+      const hex = `#${(index + 1).toString(16).padStart(6, '0').toUpperCase()}`
+      state = paletteReducer(state, { type: 'setColor', id, hex })
+    }
+    expect(state.history).toHaveLength(HISTORY_LIMIT)
+  })
+})
+
+describe('arrangeExtraction', () => {
+  const current = [
+    { hex: '#111111', locked: false },
+    { hex: '#222222', locked: true },
+    { hex: '#333333', locked: false },
+    { hex: '#444444', locked: true },
+    { hex: '#555555', locked: false },
+  ]
+
+  it('replaces unlocked slots in place when the target matches the current size', () => {
+    const slots = arrangeExtraction(current, ['#AA0000', '#AA1111', '#AA2222'], 5)
+    expect(slots.map((slot) => slot.hex)).toEqual([
+      '#AA0000',
+      '#222222',
+      '#AA1111',
+      '#444444',
+      '#AA2222',
+    ])
+    expect(slots.map((slot) => slot.source)).toEqual([
+      'extracted',
+      'locked',
+      'extracted',
+      'locked',
+      'extracted',
+    ])
+    expect(slots.map((slot) => slot.locked)).toEqual([false, true, false, true, false])
+    expect(slots.map((slot) => slot.originalIndex)).toEqual([0, 1, 2, 3, 4])
+  })
+
+  it('removes the rightmost unlocked swatches when shrinking', () => {
+    const slots = arrangeExtraction(current, ['#AA0000', '#AA1111'], 4)
+    expect(slots.map((slot) => slot.hex)).toEqual(['#AA0000', '#222222', '#AA1111', '#444444'])
+    expect(slots.map((slot) => slot.originalIndex)).toEqual([0, 1, 2, 3])
+
+    const smaller = arrangeExtraction(current, ['#AA0000'], 3)
+    expect(smaller.map((slot) => slot.hex)).toEqual(['#AA0000', '#222222', '#444444'])
+    expect(smaller.map((slot) => slot.originalIndex)).toEqual([0, 1, 3])
+  })
+
+  it('appends extra extracted colors when growing', () => {
+    const slots = arrangeExtraction(
+      current,
+      ['#E00000', '#E10000', '#E20000', '#E30000'],
+      6,
+    )
+    expect(slots.map((slot) => slot.hex)).toEqual([
+      '#E00000',
+      '#222222',
+      '#E10000',
+      '#444444',
+      '#E20000',
+      '#E30000',
+    ])
+    expect(slots.map((slot) => slot.originalIndex)).toEqual([0, 1, 2, 3, 4, null])
+    expect(slots[5]).toMatchObject({ source: 'extracted', locked: false })
+  })
+
+  it('replaces the full palette when nothing is locked', () => {
+    const unlocked = fixedSwatches(['#111111', '#222222', '#333333'])
+
+    const shrunk = arrangeExtraction(unlocked, ['#D00000', '#D10000'], 2)
+    expect(shrunk.map((slot) => slot.hex)).toEqual(['#D00000', '#D10000'])
+    expect(shrunk.map((slot) => slot.originalIndex)).toEqual([0, 1])
+
+    const grown = arrangeExtraction(
+      unlocked,
+      ['#D00000', '#D10000', '#D20000', '#D30000'],
+      4,
+    )
+    expect(grown.map((slot) => slot.hex)).toEqual(['#D00000', '#D10000', '#D20000', '#D30000'])
+    expect(grown.map((slot) => slot.originalIndex)).toEqual([0, 1, 2, null])
+  })
+
+  it('returns an empty array for impossible requests', () => {
+    const extracted = ['#A00000', '#A10000', '#A20000']
+    expect(arrangeExtraction(current, extracted, 1)).toEqual([])
+    expect(arrangeExtraction(current, extracted, 17)).toEqual([])
+    expect(arrangeExtraction(current, ['#A00000', '#A10000'], 2)).toEqual([])
+    expect(arrangeExtraction(current, ['#A00000'], 4)).toEqual([])
+    expect(arrangeExtraction(current, [], 5)).toEqual([])
+    expect(arrangeExtraction(current, extracted, 4.5)).toEqual([])
+  })
+})
+
+describe('paletteReducer applyExtraction', () => {
+  const ORIGINAL = ['#111111', '#222222', '#333333', '#444444', '#555555']
+  const LOCKS = [false, true, false, true, false]
+
+  it('applies colors in place, keeps locks/settings/IDs, and records one undo snapshot', () => {
+    let state = stateFrom(fixedSwatches(ORIGINAL, LOCKS), TRIADIC)
+    const originalIds = state.swatches.map((swatch) => swatch.id)
+
+    state = paletteReducer(state, {
+      type: 'applyExtraction',
+      extracted: ['#aa0000', '#aa1111', '#aa2222'],
+      targetCount: 5,
+    })
+
+    expect(state.swatches.map((swatch) => swatch.hex)).toEqual([
+      '#AA0000',
+      '#222222',
+      '#AA1111',
+      '#444444',
+      '#AA2222',
+    ])
+    expect(state.swatches.map((swatch) => swatch.locked)).toEqual(LOCKS)
+    expect(state.swatches.map((swatch) => swatch.id)).toEqual(originalIds)
+    expect(state.settings).toEqual(TRIADIC)
+    expect(state.history).toHaveLength(1)
+    expect(state.history[0].swatches.map((swatch) => swatch.hex)).toEqual(ORIGINAL)
+    expect(state.history[0].settings).toEqual(TRIADIC)
+
+    const undone = paletteReducer(state, { type: 'undo' })
+    expect(undone.swatches.map((swatch) => swatch.hex)).toEqual(ORIGINAL)
+    expect(undone.swatches.map((swatch) => swatch.locked)).toEqual(LOCKS)
+    expect(undone.settings).toEqual(TRIADIC)
+  })
+
+  it('preserves locked swatch objects when shrinking and creates new IDs when growing', () => {
+    let state = stateFrom(fixedSwatches(ORIGINAL, LOCKS), TRIADIC)
+    const originalIds = state.swatches.map((swatch) => swatch.id)
+    const lockedSwatches = [state.swatches[1], state.swatches[3]]
+
+    state = paletteReducer(state, {
+      type: 'applyExtraction',
+      extracted: ['#AA0000', '#AA1111'],
+      targetCount: 4,
+    })
+    expect(state.swatches.map((swatch) => swatch.hex)).toEqual([
+      '#AA0000',
+      '#222222',
+      '#AA1111',
+      '#444444',
+    ])
+    expect(state.swatches[1]).toBe(lockedSwatches[0])
+    expect(state.swatches[3]).toBe(lockedSwatches[1])
+    expect(state.swatches.map((swatch) => swatch.id)).toEqual(originalIds.slice(0, 4))
+
+    let grown = stateFrom(fixedSwatches(ORIGINAL, LOCKS))
+    const grownIds = grown.swatches.map((swatch) => swatch.id)
+    grown = paletteReducer(grown, {
+      type: 'applyExtraction',
+      extracted: ['#E00000', '#E10000', '#E20000', '#E30000'],
+      targetCount: 6,
+    })
+    expect(grown.swatches.map((swatch) => swatch.hex)).toEqual([
+      '#E00000',
+      '#222222',
+      '#E10000',
+      '#444444',
+      '#E20000',
+      '#E30000',
+    ])
+    expect(grown.swatches.slice(0, 5).map((swatch) => swatch.id)).toEqual(grownIds)
+    expect(grownIds).not.toContain(grown.swatches[5].id)
+  })
+
+  it('ignores invalid actions, all-locked palettes, and identical results', () => {
+    const lockedAll = stateFrom(fixedSwatches(['#111111', '#222222'], [true, true]))
+    expect(
+      paletteReducer(lockedAll, {
+        type: 'applyExtraction',
+        extracted: ['#AA0000'],
+        targetCount: 3,
+      }),
+    ).toBe(lockedAll)
+
+    const state = stateFrom(fixedSwatches(ORIGINAL, LOCKS))
+    expect(
+      paletteReducer(state, { type: 'applyExtraction', extracted: ['#AA0000', '#AA1111'], targetCount: 2 }),
+    ).toBe(state)
+    expect(
+      paletteReducer(state, { type: 'applyExtraction', extracted: ['#AA0000'], targetCount: 4 }),
+    ).toBe(state)
+    expect(
+      paletteReducer(state, {
+        type: 'applyExtraction',
+        extracted: ['#AA0000', 'not-a-color'],
+        targetCount: 4,
+      }),
+    ).toBe(state)
+
+    const unlocked = stateFrom(fixedSwatches(['#111111', '#222222', '#333333']))
+    expect(
+      paletteReducer(unlocked, {
+        type: 'applyExtraction',
+        extracted: ['#111111', '#222222', '#333333'],
+        targetCount: 3,
+      }),
+    ).toBe(unlocked)
+  })
+})
+
+describe('paletteReducer applyAdjustments', () => {
+  const ORIGINAL = ['#111111', '#222222', '#333333', '#444444', '#555555']
+  const LOCKS = [false, true, false, true, false]
+
+  it('applies adjusted colors to unlocked swatches with one undo snapshot', () => {
+    let state = stateFrom(fixedSwatches(ORIGINAL, LOCKS), TRIADIC)
+    const originalIds = state.swatches.map((swatch) => swatch.id)
+    const lockedObjects = [state.swatches[1], state.swatches[3]]
+
+    state = paletteReducer(state, {
+      type: 'applyAdjustments',
+      colors: ['#aa0000', '#ff2222', '#aa1111', '#ff4444', '#aa2222'],
+    })
+
+    expect(state.swatches.map((swatch) => swatch.hex)).toEqual([
+      '#AA0000',
+      '#222222',
+      '#AA1111',
+      '#444444',
+      '#AA2222',
+    ])
+    expect(state.swatches[1]).toBe(lockedObjects[0])
+    expect(state.swatches[3]).toBe(lockedObjects[1])
+    expect(state.swatches.map((swatch) => swatch.locked)).toEqual(LOCKS)
+    expect(state.swatches.map((swatch) => swatch.id)).toEqual(originalIds)
+    expect(state.settings).toEqual(TRIADIC)
+    expect(state.history).toHaveLength(1)
+    expect(state.history[0].swatches.map((swatch) => swatch.hex)).toEqual(ORIGINAL)
+
+    const undone = paletteReducer(state, { type: 'undo' })
+    expect(undone.swatches.map((swatch) => swatch.hex)).toEqual(ORIGINAL)
+    expect(undone.swatches.map((swatch) => swatch.locked)).toEqual(LOCKS)
+  })
+
+  it('ignores malformed, all-locked, or identical actions without adding history', () => {
+    const state = stateFrom(fixedSwatches(ORIGINAL, LOCKS))
+    expect(paletteReducer(state, { type: 'applyAdjustments', colors: ['#AA0000'] })).toBe(state)
+    expect(
+      paletteReducer(state, {
+        type: 'applyAdjustments',
+        colors: ['#AA0000', '#AA1111', '#AA2222', '#AA3333', 'nope'],
+      }),
+    ).toBe(state)
+    expect(
+      paletteReducer(state, {
+        type: 'applyAdjustments',
+        colors: [...ORIGINAL],
+      }),
+    ).toBe(state)
+
+    const lockedAll = stateFrom(fixedSwatches(['#111111', '#222222'], [true, true]))
+    expect(
+      paletteReducer(lockedAll, { type: 'applyAdjustments', colors: ['#AAAAAA', '#BBBBBB'] }),
+    ).toBe(lockedAll)
+  })
+})
+
+describe('paletteReducer restoreHistory', () => {
+  const ORIGINAL = ['#111111', '#222222', '#333333', '#444444']
+  const LOCKS = [false, true, false, true]
+  const RESTORED = ['#AA0000', '#BB0000', '#CC0000']
+  const RESTORED_SETTINGS: PaletteSettings = { harmony: 'triadic', mood: 'vivid' }
+
+  it('restores colors/settings, resets locks, and pushes the previous state for undo', () => {
+    let state = stateFrom(fixedSwatches(ORIGINAL, LOCKS), TRIADIC)
+    const originalIds = state.swatches.map((swatch) => swatch.id)
+
+    state = paletteReducer(state, {
+      type: 'restoreHistory',
+      colors: ['#aa0000', '#bb0000', '#cc0000'],
+      settings: RESTORED_SETTINGS,
+    })
+
+    expect(state.swatches.map((swatch) => swatch.hex)).toEqual(RESTORED)
+    expect(state.swatches.every((swatch) => !swatch.locked)).toBe(true)
+    expect(state.swatches.map((swatch) => swatch.id)).not.toEqual(originalIds.slice(0, 3))
+    expect(state.settings).toEqual(RESTORED_SETTINGS)
+    expect(state.history).toHaveLength(1)
+    expect(state.history[0].swatches.map((swatch) => swatch.hex)).toEqual(ORIGINAL)
+    expect(state.history[0].swatches.map((swatch) => swatch.locked)).toEqual(LOCKS)
+    expect(state.history[0].settings).toEqual(TRIADIC)
+
+    // Undo brings back the previous swatches (including their snapshot locks
+    // and settings) and removes only the restore snapshot.
+    const undone = paletteReducer(state, { type: 'undo' })
+    expect(undone.swatches.map((swatch) => swatch.hex)).toEqual(ORIGINAL)
+    expect(undone.swatches.map((swatch) => swatch.locked)).toEqual(LOCKS)
+    expect(undone.settings).toEqual(TRIADIC)
+    expect(undone.history).toHaveLength(0)
+  })
+
+  it('resets locks and records history when restoring the same colors with locked swatches', () => {
+    let state = stateFrom(fixedSwatches(ORIGINAL, LOCKS), TRIADIC)
+    state = paletteReducer(state, {
+      type: 'restoreHistory',
+      colors: ORIGINAL,
+      settings: TRIADIC,
+    })
+    expect(state.swatches.every((swatch) => !swatch.locked)).toBe(true)
+    expect(state.history).toHaveLength(1)
+  })
+
+  it('ignores invalid actions and the same unlocked palette/settings', () => {
+    const state = stateFrom(fixedSwatches(ORIGINAL), TRIADIC)
+    expect(
+      paletteReducer(state, {
+        type: 'restoreHistory',
+        colors: ORIGINAL,
+        settings: trialSettings(),
+      }),
+    ).toBe(state)
+    expect(
+      paletteReducer(state, {
+        type: 'restoreHistory',
+        colors: ['#AA0000'],
+        settings: RESTORED_SETTINGS,
+      }),
+    ).toBe(state)
+    expect(
+      paletteReducer(state, {
+        type: 'restoreHistory',
+        colors: ['#AA0000', 'nope'],
+        settings: RESTORED_SETTINGS,
+      }),
+    ).toBe(state)
+    expect(
+      paletteReducer(state, {
+        type: 'restoreHistory',
+        colors: RESTORED,
+        settings: { harmony: 'nope' as never, mood: 'auto' },
+      }),
+    ).toBe(state)
+  })
+})
+
+function trialSettings(): PaletteSettings {
+  return { ...TRIADIC }
+}
+
+describe('settingsEqual', () => {
+  it('compares both settings fields', () => {
+    expect(settingsEqual(DEFAULT_SETTINGS, { harmony: 'auto', mood: 'auto' })).toBe(true)
+    expect(settingsEqual(DEFAULT_SETTINGS, { harmony: 'triadic', mood: 'auto' })).toBe(false)
+    expect(settingsEqual({ harmony: 'triadic', mood: 'vivid' }, { harmony: 'triadic', mood: 'vivid' })).toBe(true)
+  })
+})

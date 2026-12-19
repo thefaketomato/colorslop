@@ -1,0 +1,812 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from './App'
+import { STORAGE_KEY } from './config'
+
+const BASE_PALETTE = [
+  '#FF0000',
+  '#00FF00',
+  '#0000FF',
+  '#FFFF00',
+  '#FF00FF',
+  '#00FFFF',
+  '#FF8800',
+  '#8800FF',
+  '#00FF88',
+  '#FF0088',
+  '#88FF00',
+  '#0088FF',
+  '#884400',
+  '#448800',
+  '#004488',
+  '#884488',
+]
+
+const HEX_BUTTON = /^Edit color #[0-9A-F]{6}$/
+const SWATCH_GROUP = /^Color \d+ of \d+:/
+
+function seededRandom(seed: number): () => number {
+  let state = seed >>> 0
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0
+    return state / 4294967296
+  }
+}
+
+function paletteOf(count: number): string[] {
+  return BASE_PALETTE.slice(0, count)
+}
+
+function setUrlPalette(colors: string[]): void {
+  const token = colors.map((hex) => hex.slice(1)).join('-')
+  window.history.replaceState(null, '', `/?palette=${token}`)
+}
+
+function setUrlPaletteCount(count: number): string[] {
+  const colors = paletteOf(count)
+  setUrlPalette(colors)
+  return colors
+}
+
+function renderWithPalette(count: number): string[] {
+  const colors = setUrlPaletteCount(count)
+  render(<App />)
+  return colors
+}
+
+function getSwatches(): HTMLElement[] {
+  return screen.getAllByRole('group', { name: SWATCH_GROUP })
+}
+
+function getHexes(): string[] {
+  return screen.getAllByRole('button', { name: HEX_BUTTON }).map((button) => button.textContent ?? '')
+}
+
+function getUrlPalette(): string | null {
+  return new URLSearchParams(window.location.search).get('palette')
+}
+
+function getUrlParam(name: string): string | null {
+  return new URLSearchParams(window.location.search).get(name)
+}
+
+beforeEach(() => {
+  window.localStorage.clear()
+  window.history.replaceState(null, '', '/')
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('loading and sharing', () => {
+  it('loads a palette from the URL and keeps URL and storage in sync', () => {
+    renderWithPalette(3)
+
+    expect(getSwatches()).toHaveLength(3)
+    expect(getHexes()).toEqual(['#FF0000', '#00FF00', '#0000FF'])
+    expect(getUrlPalette()).toBe('FF0000-00FF00-0000FF')
+
+    const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}')
+    expect(stored).toEqual({
+      colors: ['#FF0000', '#00FF00', '#0000FF'],
+      locked: [false, false, false],
+      harmony: 'auto',
+      mood: 'auto',
+    })
+  })
+
+  it('generates a default palette when no URL or saved palette exists', () => {
+    render(<App />)
+    expect(getSwatches()).toHaveLength(5)
+    expect(getHexes()).toHaveLength(5)
+    for (const hex of getHexes()) {
+      expect(hex).toMatch(/^#[0-9A-F]{6}$/)
+    }
+    expect(getUrlPalette()).toMatch(/^[0-9A-F]{6}(-[0-9A-F]{6}){4}$/)
+  })
+
+  it('ignores a malformed URL palette and falls back to local storage', () => {
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        colors: ['#111111', '#222222', '#333333'],
+        locked: [false, true, false],
+      }),
+    )
+    window.history.replaceState(null, '', '/?palette=not-a-palette')
+    render(<App />)
+
+    expect(getHexes()).toEqual(['#111111', '#222222', '#333333'])
+    expect(screen.getByRole('button', { name: 'Unlock color #222222' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(getUrlPalette()).toBe('111111-222222-333333')
+  })
+
+  it('keeps saved locks across a reload when the URL palette is unchanged', async () => {
+    const user = userEvent.setup()
+    setUrlPalette(paletteOf(3))
+    const { unmount } = render(<App />)
+    await user.click(screen.getByRole('button', { name: 'Lock color #FF0000' }))
+    expect(screen.getByRole('button', { name: 'Unlock color #FF0000' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(getUrlPalette()).toBe('FF0000-00FF00-0000FF')
+    unmount()
+
+    render(<App />)
+    expect(screen.getByRole('button', { name: 'Unlock color #FF0000' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(getUrlPalette()).toBe('FF0000-00FF00-0000FF')
+  })
+
+  it('opens a different shared URL palette unlocked even if another palette is saved', async () => {
+    const user = userEvent.setup()
+    setUrlPaletteCount(5)
+    const { unmount } = render(<App />)
+    await user.click(screen.getByRole('button', { name: 'Lock color #FF0000' }))
+    unmount()
+
+    setUrlPalette(['#123456', '#ABCDEF'])
+    render(<App />)
+    expect(getHexes()).toEqual(['#123456', '#ABCDEF'])
+    expect(screen.getByRole('button', { name: 'Lock color #123456' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+  })
+})
+
+describe('generation, locks and undo', () => {
+  it('generates unlocked colors only and restores the previous palette with undo', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(5)
+
+    await user.click(screen.getByRole('button', { name: 'Lock color #FF0000' }))
+    await user.keyboard(' ')
+
+    const generated = getHexes()
+    expect(generated).toHaveLength(5)
+    expect(generated[0]).toBe('#FF0000')
+    for (const hex of generated) expect(hex).toMatch(/^#[0-9A-F]{6}$/)
+    expect(generated.slice(1)).not.toEqual(original.slice(1))
+    expect(new Set(generated).size).toBe(5)
+    expect(getUrlPalette()).toBe(generated.map((hex) => hex.slice(1)).join('-'))
+
+    await user.click(screen.getByRole('button', { name: 'Undo last change' }))
+    expect(getHexes()).toEqual(original)
+    expect(screen.getByRole('button', { name: 'Undo last change' })).toBeDisabled()
+  })
+
+  it('keeps a lock toggled after generation when undoing', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(5)
+
+    await user.click(screen.getByRole('button', { name: 'Lock color #FF0000' }))
+    await user.click(screen.getByRole('button', { name: 'Generate' }))
+    const generated = getHexes()
+    expect(generated[0]).toBe('#FF0000')
+    expect(generated).not.toEqual(original)
+
+    await user.click(screen.getByRole('button', { name: `Lock color ${generated[1]}` }))
+    await user.click(screen.getByRole('button', { name: 'Undo last change' }))
+
+    expect(getHexes()).toEqual(original)
+    expect(screen.getByRole('button', { name: 'Unlock color #FF0000' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Unlock color #00FF00' })).toBeInTheDocument()
+  })
+
+  it('explains why nothing happens when every color is locked', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(3)
+
+    for (const hex of original) {
+      await user.click(screen.getByRole('button', { name: `Lock color ${hex}` }))
+    }
+    await user.click(screen.getByRole('button', { name: 'Generate' }))
+
+    expect(getHexes()).toEqual(original)
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'All colors are locked. Unlock a color to generate.',
+    )
+    expect(screen.getByRole('button', { name: 'Undo last change' })).toBeDisabled()
+  })
+
+  it('supports keyboard undo outside of text fields', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(5)
+    await user.click(screen.getByRole('button', { name: 'Generate' }))
+    expect(getHexes()).not.toEqual(original)
+
+    await user.keyboard('{Control>}z{/Control}')
+    expect(getHexes()).toEqual(original)
+  })
+
+  it('lets a focused lock button handle Space natively instead of generating', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(3)
+    const lockButton = screen.getByRole('button', { name: 'Lock color #FF0000' })
+    lockButton.focus()
+    await user.keyboard(' ')
+
+    expect(lockButton).toHaveAttribute('aria-pressed', 'true')
+    expect(getHexes()).toEqual(original)
+  })
+})
+
+describe('adding and removing colors', () => {
+  it('adds random colors until the maximum of 16 is reached', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(14)
+    const addButton = screen.getByRole('button', { name: 'Add a color' })
+
+    await user.click(addButton)
+    await user.click(addButton)
+    expect(getSwatches()).toHaveLength(16)
+    expect(addButton).toBeDisabled()
+    expect(addButton).toHaveAttribute('title', 'Maximum of 16 colors reached')
+
+    const all = getHexes()
+    expect(all.slice(0, 14)).toEqual(original)
+    expect(new Set(all).size).toBe(16)
+    expect(getUrlPalette()).toBe(all.map((hex) => hex.slice(1)).join('-'))
+  })
+
+  it('disables removal at two colors and re-enables adding after removing from a full palette', async () => {
+    const user = userEvent.setup()
+    setUrlPaletteCount(2)
+    const { unmount } = render(<App />)
+    expect(screen.getByRole('button', { name: 'Remove color #FF0000' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Remove color #00FF00' })).toBeDisabled()
+    unmount()
+
+    window.localStorage.clear()
+    setUrlPaletteCount(16)
+    render(<App />)
+    expect(screen.getByRole('button', { name: 'Add a color' })).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: 'Remove color #FF0000' }))
+    expect(getSwatches()).toHaveLength(15)
+    expect(screen.getByRole('button', { name: 'Add a color' })).toBeEnabled()
+    expect(getUrlPalette()).not.toContain('FF0000')
+  })
+})
+
+describe('hex editing and native picker', () => {
+  it('edits a hex value, normalizes shorthand, and can undo it', async () => {
+    const user = userEvent.setup()
+    renderWithPalette(3)
+
+    await user.click(screen.getByRole('button', { name: 'Edit color #FF0000' }))
+    const input = screen.getByRole('textbox', { name: 'Hex code for color 1' })
+    expect(input).toHaveValue('#FF0000')
+    expect(input).toHaveFocus()
+
+    await user.clear(input)
+    await user.type(input, '0f8{Enter}')
+
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(getHexes()[0]).toBe('#00FF88')
+    expect(screen.getByRole('group', { name: 'Color 1 of 3: #00FF88' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit color #00FF88' })).toHaveFocus()
+
+    await user.click(screen.getByRole('button', { name: 'Undo last change' }))
+    expect(getHexes()[0]).toBe('#FF0000')
+  })
+
+  it('shows an inline error for invalid hex and keeps the editor open until fixed or escaped', async () => {
+    const user = userEvent.setup()
+    renderWithPalette(3)
+
+    await user.click(screen.getByRole('button', { name: 'Edit color #FF0000' }))
+    const input = screen.getByRole('textbox', { name: 'Hex code for color 1' })
+    await user.clear(input)
+    await user.type(input, 'zzz{Enter}')
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Invalid hex')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input).toHaveFocus()
+    expect(getHexes()).toEqual(['#00FF00', '#0000FF'])
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Edit color #FF0000' })).toHaveFocus()
+    expect(getUrlPalette()).toBe('FF0000-00FF00-0000FF')
+  })
+
+  it('commits valid drafts on blur and discards invalid drafts on blur', async () => {
+    const user = userEvent.setup()
+    renderWithPalette(3)
+    const main = screen.getByRole('main')
+
+    await user.click(screen.getByRole('button', { name: 'Edit color #FF0000' }))
+    let input = screen.getByRole('textbox', { name: 'Hex code for color 1' })
+    await user.clear(input)
+    await user.type(input, '#abc')
+    await user.click(main)
+    expect(getHexes()[0]).toBe('#AABBCC')
+
+    await user.click(screen.getByRole('button', { name: 'Edit color #AABBCC' }))
+    input = screen.getByRole('textbox', { name: 'Hex code for color 1' })
+    await user.clear(input)
+    await user.type(input, 'nope')
+    await user.click(main)
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(getHexes()[0]).toBe('#AABBCC')
+  })
+
+  it('does not trigger generation when typing a space in the hex editor', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(3)
+
+    await user.click(screen.getByRole('button', { name: 'Edit color #FF0000' }))
+    const input = screen.getByRole('textbox', { name: 'Hex code for color 1' })
+    await user.type(input, ' ')
+    expect(input).toHaveFocus()
+    expect(getHexes()).toEqual(original.slice(1))
+
+    await user.keyboard('{Escape}')
+    expect(getHexes()).toEqual(original)
+  })
+
+  it('previews native picker changes live and records a single undo step', async () => {
+    const user = userEvent.setup()
+    renderWithPalette(3)
+
+    const firstSwatch = getSwatches()[0]
+    const picker = firstSwatch.querySelector('input[type="color"]') as HTMLInputElement
+    expect(picker).not.toBeNull()
+
+    picker.value = '#123456'
+    fireEvent.input(picker)
+    expect(getHexes()[0]).toBe('#123456')
+
+    picker.value = '#654321'
+    fireEvent.input(picker)
+    fireEvent.change(picker)
+    expect(getHexes()[0]).toBe('#654321')
+
+    expect(getUrlPalette()?.split('-')[0]).toBe('654321')
+
+    await user.click(screen.getByRole('button', { name: 'Undo last change' }))
+    expect(getHexes()[0]).toBe('#FF0000')
+    expect(screen.getByRole('button', { name: 'Undo last change' })).toBeDisabled()
+  })
+})
+
+describe('clipboard actions', () => {
+  function mockClipboard() {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+    return writeText
+  }
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'clipboard')
+    Reflect.deleteProperty(document, 'execCommand')
+  })
+
+  it('copies a swatch hex with confirmation feedback', async () => {
+    const user = userEvent.setup()
+    const writeText = mockClipboard()
+    renderWithPalette(3)
+
+    const firstSwatch = getSwatches()[0]
+    const copyButton = within(firstSwatch).getByRole('button', { name: 'Copy #FF0000' })
+    await user.click(copyButton)
+
+    expect(writeText).toHaveBeenCalledWith('#FF0000')
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Copied #FF0000'))
+    expect(copyButton).toHaveClass('is-active')
+    expect(copyButton).toHaveAttribute('title', 'Copied!')
+  })
+
+  it('copies a shareable link for the current palette', async () => {
+    const user = userEvent.setup()
+    const writeText = mockClipboard()
+    renderWithPalette(3)
+
+    await user.click(screen.getByRole('button', { name: 'Copy link to this palette' }))
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Palette link copied'))
+    expect(writeText).toHaveBeenCalledTimes(1)
+    const copiedUrl = writeText.mock.calls[0][0] as string
+    expect(new URL(copiedUrl).searchParams.get('palette')).toBe('FF0000-00FF00-0000FF')
+    expect(screen.getByRole('button', { name: 'Palette link copied' })).toBeInTheDocument()
+  })
+
+  it('reports when copying is blocked', async () => {
+    const user = userEvent.setup()
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+    })
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      value: vi.fn().mockReturnValue(false),
+    })
+    renderWithPalette(3)
+
+    await user.click(screen.getByRole('button', { name: 'Copy #FF0000' }))
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent("Couldn't copy to clipboard"),
+    )
+    expect(within(getSwatches()[0]).getByRole('button', { name: 'Copy #FF0000' })).not.toHaveClass(
+      'is-active',
+    )
+  })
+})
+
+describe('harmony and mood pickers', () => {
+  it('shows Auto defaults and opens accessible radio-group dialogs', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(3)
+
+    const harmonyTrigger = screen.getByRole('button', { name: 'Harmony: Auto' })
+    const moodTrigger = screen.getByRole('button', { name: 'Mood: Auto' })
+    expect(harmonyTrigger).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(harmonyTrigger).toHaveAttribute('aria-expanded', 'false')
+    expect(moodTrigger).toHaveAttribute('aria-expanded', 'false')
+
+    await user.click(harmonyTrigger)
+    expect(harmonyTrigger).toHaveAttribute('aria-expanded', 'true')
+
+    const dialog = screen.getByRole('dialog', { name: 'Color harmony' })
+    const group = within(dialog).getByRole('radiogroup', { name: 'Color harmony' })
+    const radios = within(group).getAllByRole('radio')
+    expect(radios).toHaveLength(8)
+    expect(radios.map((radio) => radio.textContent)).toEqual([
+      expect.stringMatching(/^Auto/),
+      expect.stringMatching(/^Analogous/),
+      expect.stringMatching(/^Complementary/),
+      expect.stringMatching(/^Split complementary/),
+      expect.stringMatching(/^Triadic/),
+      expect.stringMatching(/^Tetradic/),
+      expect.stringMatching(/^Monochromatic/),
+      expect.stringMatching(/^Spectrum/),
+    ])
+    expect(within(group).getByRole('radio', { name: /^Auto/ })).toHaveAttribute('aria-checked', 'true')
+    expect(within(group).getByRole('radio', { name: /^Auto/ })).toHaveFocus()
+    expect(within(group).getByRole('radio', { name: /^Triadic/ })).toHaveAttribute('tabindex', '-1')
+
+    // Opening the other picker closes the first one.
+    await user.click(moodTrigger)
+    expect(screen.queryByRole('dialog', { name: 'Color harmony' })).not.toBeInTheDocument()
+    const moodDialog = screen.getByRole('dialog', { name: 'Tone mood' })
+    expect(within(moodDialog).getAllByRole('radio')).toHaveLength(5)
+    expect(within(moodDialog).getByRole('radio', { name: /^Auto/ })).toHaveFocus()
+    expect(getHexes()).toEqual(original)
+  })
+
+  it('regenerates immediately on harmony selection, respects locks, and undo restores mode and colors', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(3)
+    await user.click(screen.getByRole('button', { name: 'Lock color #FF0000' }))
+
+    await user.click(screen.getByRole('button', { name: 'Harmony: Auto' }))
+    const dialog = screen.getByRole('dialog', { name: 'Color harmony' })
+    await user.click(within(dialog).getByRole('radio', { name: /^Triadic/ }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    const trigger = screen.getByRole('button', { name: 'Harmony: Triadic' })
+    expect(trigger).toHaveFocus()
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+
+    const generated = getHexes()
+    expect(generated).toHaveLength(3)
+    expect(generated[0]).toBe('#FF0000')
+    expect(generated.slice(1)).not.toEqual(original.slice(1))
+    expect(new Set(generated).size).toBe(3)
+    expect(getUrlParam('harmony')).toBe('triadic')
+    expect(getUrlParam('mood')).toBeNull()
+
+    const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}')
+    expect(stored.harmony).toBe('triadic')
+    expect(stored.mood).toBe('auto')
+    expect(stored.colors).toEqual(generated)
+
+    await user.click(screen.getByRole('button', { name: 'Undo last change' }))
+    expect(getHexes()).toEqual(original)
+    expect(screen.getByRole('button', { name: 'Harmony: Auto' })).toBeInTheDocument()
+    expect(getUrlParam('harmony')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Undo last change' })).toBeDisabled()
+  })
+
+  it('regenerates on mood selection, shares both modes, and undo steps back one change at a time', async () => {
+    const user = userEvent.setup()
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+
+    try {
+      const original = renderWithPalette(3)
+
+      await user.click(screen.getByRole('button', { name: 'Harmony: Auto' }))
+      await user.click(
+        within(screen.getByRole('dialog', { name: 'Color harmony' })).getByRole('radio', {
+          name: /^Triadic/,
+        }),
+      )
+      const afterHarmony = getHexes()
+      expect(afterHarmony).not.toEqual(original)
+
+      await user.click(screen.getByRole('button', { name: 'Mood: Auto' }))
+      const moodDialog = screen.getByRole('dialog', { name: 'Tone mood' })
+      await user.click(within(moodDialog).getByRole('radio', { name: /^Vivid/ }))
+
+      const afterMood = getHexes()
+      expect(afterMood).not.toEqual(afterHarmony)
+      expect(screen.getByRole('button', { name: 'Mood: Vivid' })).toHaveFocus()
+      expect(getUrlParam('harmony')).toBe('triadic')
+      expect(getUrlParam('mood')).toBe('vivid')
+
+      await user.click(screen.getByRole('button', { name: 'Copy link to this palette' }))
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+      const copied = new URL(writeText.mock.calls[0][0] as string)
+      expect(copied.searchParams.get('harmony')).toBe('triadic')
+      expect(copied.searchParams.get('mood')).toBe('vivid')
+      expect(copied.searchParams.get('palette')).toBe(
+        afterMood.map((hex) => hex.slice(1)).join('-'),
+      )
+
+      await user.click(screen.getByRole('button', { name: 'Undo last change' }))
+      expect(getHexes()).toEqual(afterHarmony)
+      expect(screen.getByRole('button', { name: 'Harmony: Triadic' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Mood: Auto' })).toBeInTheDocument()
+      expect(getUrlParam('harmony')).toBe('triadic')
+      expect(getUrlParam('mood')).toBeNull()
+
+      await user.click(screen.getByRole('button', { name: 'Undo last change' }))
+      expect(getHexes()).toEqual(original)
+      expect(screen.getByRole('button', { name: 'Harmony: Auto' })).toBeInTheDocument()
+      expect(getUrlParam('harmony')).toBeNull()
+      expect(getUrlParam('mood')).toBeNull()
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard')
+    }
+  })
+
+  it('treats selecting the active mode as a no-op', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(3)
+
+    await user.click(screen.getByRole('button', { name: 'Harmony: Auto' }))
+    const dialog = screen.getByRole('dialog', { name: 'Color harmony' })
+    await user.click(within(dialog).getByRole('radio', { name: /^Auto/ }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Harmony: Auto' })).toHaveFocus()
+    expect(getHexes()).toEqual(original)
+    expect(screen.getByRole('button', { name: 'Undo last change' })).toBeDisabled()
+    expect(getUrlParam('harmony')).toBeNull()
+  })
+
+  it('updates the setting without regenerating or creating history when every color is locked', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(3)
+    for (const hex of original) {
+      await user.click(screen.getByRole('button', { name: `Lock color ${hex}` }))
+    }
+
+    await user.click(screen.getByRole('button', { name: 'Mood: Auto' }))
+    const dialog = screen.getByRole('dialog', { name: 'Tone mood' })
+    await user.click(within(dialog).getByRole('radio', { name: /^Moody/ }))
+
+    expect(getHexes()).toEqual(original)
+    expect(screen.getByRole('button', { name: 'Mood: Moody' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'All colors are locked. Unlock a color to regenerate.',
+    )
+    expect(screen.getByRole('button', { name: 'Undo last change' })).toBeDisabled()
+    expect(getUrlParam('mood')).toBe('moody')
+  })
+
+  it('generates on Space after selecting a harmony or mood instead of reopening the picker', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(Math, 'random').mockImplementation(seededRandom(17))
+    const original = renderWithPalette(3)
+
+    // Pointer selection returns focus to the trigger, but Space still generates.
+    await user.click(screen.getByRole('button', { name: 'Harmony: Auto' }))
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Color harmony' })).getByRole('radio', {
+        name: /^Triadic/,
+      }),
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    const harmonyTrigger = screen.getByRole('button', { name: 'Harmony: Triadic' })
+    expect(harmonyTrigger).toHaveFocus()
+    const afterHarmony = getHexes()
+    expect(afterHarmony).not.toEqual(original)
+
+    await user.keyboard(' ')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    const afterSpace = getHexes()
+    expect(afterSpace).not.toEqual(afterHarmony)
+    expect(harmonyTrigger).not.toHaveFocus()
+    expect(getUrlParam('harmony')).toBe('triadic')
+
+    // Keyboard selection works the same for the mood selector.
+    const moodTrigger = screen.getByRole('button', { name: 'Mood: Auto' })
+    moodTrigger.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('dialog', { name: 'Tone mood' })).toBeInTheDocument()
+    await user.keyboard('{ArrowDown}')
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    const balancedTrigger = screen.getByRole('button', { name: 'Mood: Balanced' })
+    expect(balancedTrigger).toHaveFocus()
+    const afterMood = getHexes()
+    expect(afterMood).not.toEqual(afterSpace)
+
+    await user.keyboard(' ')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(getHexes()).not.toEqual(afterMood)
+    expect(getUrlParam('mood')).toBe('balanced')
+
+    // Space still opens a picker normally when its trigger is focused later.
+    harmonyTrigger.focus()
+    await user.keyboard(' ')
+    expect(screen.getByRole('dialog', { name: 'Color harmony' })).toBeInTheDocument()
+  })
+
+  it('supports roving arrow-key navigation, Enter to apply, and Escape to cancel', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(3)
+    const trigger = screen.getByRole('button', { name: 'Harmony: Auto' })
+    trigger.focus()
+
+    await user.keyboard('{Enter}')
+    let dialog = screen.getByRole('dialog', { name: 'Color harmony' })
+    expect(within(dialog).getByRole('radio', { name: /^Auto/ })).toHaveFocus()
+
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}')
+    const triadicOption = within(dialog).getByRole('radio', { name: /^Triadic/ })
+    expect(triadicOption).toHaveFocus()
+    expect(triadicOption).toHaveAttribute('aria-checked', 'false')
+
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Harmony: Triadic' })).toHaveFocus()
+    const triadicPalette = getHexes()
+    expect(triadicPalette).not.toEqual(original)
+    expect(getUrlParam('harmony')).toBe('triadic')
+
+    await user.keyboard('{Enter}')
+    dialog = screen.getByRole('dialog', { name: 'Color harmony' })
+    expect(within(dialog).getByRole('radio', { name: /^Triadic/ })).toHaveFocus()
+
+    await user.keyboard('{ArrowUp}{ArrowUp}')
+    expect(within(dialog).getByRole('radio', { name: /^Complementary/ })).toHaveFocus()
+    expect(getHexes()).toEqual(triadicPalette)
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Harmony: Triadic' })).toHaveFocus()
+    expect(getHexes()).toEqual(triadicPalette)
+    expect(getUrlParam('harmony')).toBe('triadic')
+  })
+
+  it('closes on outside pointer interaction or keyboard focus leaving the picker', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(3)
+
+    await user.click(screen.getByRole('button', { name: 'Mood: Auto' }))
+    expect(screen.getByRole('dialog', { name: 'Tone mood' })).toBeInTheDocument()
+    await user.click(screen.getByRole('main'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(getHexes()).toEqual(original)
+
+    const trigger = screen.getByRole('button', { name: 'Mood: Auto' })
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('dialog', { name: 'Tone mood' })).toBeInTheDocument()
+    await user.tab()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(getHexes()).toEqual(original)
+  })
+
+  it('loads modes from the URL, persists them with locks across reloads, and ignores invalid values', async () => {
+    const user = userEvent.setup()
+    const invalidUrl = '/?palette=FF0000-00FF00-0000FF&harmony=triad&mood=pastel'
+    window.history.replaceState(null, '', invalidUrl)
+    const invalidRender = render(<App />)
+    expect(screen.getByRole('button', { name: 'Harmony: Auto' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mood: Auto' })).toBeInTheDocument()
+    expect(getUrlParam('harmony')).toBeNull()
+    expect(getUrlParam('mood')).toBeNull()
+    invalidRender.unmount()
+
+    window.localStorage.clear()
+    window.history.replaceState(
+      null,
+      '',
+      '/?palette=FF0000-00FF00-0000FF&harmony=triadic&mood=moody',
+    )
+    const { unmount } = render(<App />)
+    expect(screen.getByRole('button', { name: 'Harmony: Triadic' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mood: Moody' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Lock color #FF0000' }))
+    unmount()
+
+    render(<App />)
+    expect(screen.getByRole('button', { name: 'Harmony: Triadic' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mood: Moody' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Unlock color #FF0000' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(getUrlParam('harmony')).toBe('triadic')
+    expect(getUrlParam('mood')).toBe('moody')
+  })
+})
+
+describe('responsive layout', () => {
+  it('switches between stacked rows and columns on resize, moving pickers into the toolbar', () => {
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 500 })
+    try {
+      renderWithPalette(3)
+      const app = document.querySelector('.app')
+      const palette = screen.getByRole('main')
+      expect(app).toHaveClass('app--stacked')
+      expect(palette).toHaveClass('palette--stacked')
+      expect(document.querySelector('.shortcut-hint')).toBeNull()
+      expect(document.querySelector('.picker-row')).not.toBeNull()
+      expect(document.querySelectorAll('.picker-row .style-picker')).toHaveLength(3)
+      expect(document.querySelectorAll('.toolbar .style-picker')).toHaveLength(0)
+
+      act(() => {
+        window.innerWidth = 1200
+        window.dispatchEvent(new Event('resize'))
+      })
+      expect(app).toHaveClass('app--columns')
+      expect(palette).toHaveClass('palette--columns')
+      expect(document.querySelector('.shortcut-hint')).toHaveTextContent('to generate')
+      expect(document.querySelector('.picker-row')).toBeNull()
+      expect(document.querySelectorAll('.toolbar .style-picker')).toHaveLength(3)
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: originalWidth,
+      })
+    }
+  })
+
+  it('regenerates from a picker in the compact second header row', async () => {
+    const user = userEvent.setup()
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 400 })
+    try {
+      const original = renderWithPalette(3)
+      expect(document.querySelector('.topbar')).toHaveClass('topbar--compact-pickers')
+
+      await user.click(screen.getByRole('button', { name: 'Mood: Auto' }))
+      const dialog = screen.getByRole('dialog', { name: 'Tone mood' })
+      await user.click(within(dialog).getByRole('radio', { name: /^Soft/ }))
+
+      expect(screen.getByRole('button', { name: 'Mood: Soft' })).toBeInTheDocument()
+      expect(getHexes()).not.toEqual(original)
+      expect(getUrlParam('mood')).toBe('soft')
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: originalWidth,
+      })
+    }
+  })
+})

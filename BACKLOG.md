@@ -1,0 +1,275 @@
+# Hueshift Backlog
+
+Future features, bug fixes, and quality work. Shipped items stay here with status `Done` so progress remains visible; new work is added as `Planned` or `Exploring`.
+
+_Last updated: 2026-12-18_
+
+## Priorities and statuses
+
+| Priority | Meaning |
+| --- | --- |
+| **P1** | High value / next up |
+| **P2** | Planned, after P1 work |
+| **P3** | Exploratory / nice to have |
+
+Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduction`, `Done`.
+
+## Cross-cutting constraints for every item
+
+- Keep the app local-first and offline: no backend, uploads of images/palettes, or runtime network calls.
+- Preserve undo rules: lock toggles are never undone; lock state wins for surviving swatches; previews (native picker, future adjustment sliders) coalesce to one undo step.
+- New persisted state must be validated, versioned/backward-compatible, synced to the URL when shareable, and covered by storage/URL tests.
+- Reuse `src/lib/color.ts`, `oklch.ts`, `harmonies.ts`, and `generator.ts` for color math; don't duplicate conversions or scheme definitions.
+- New popovers follow `StylePicker.tsx` patterns: focus management, Esc/outside/focus-out close, arrow-key navigation where applicable, focus return, and mobile scrolling. Docked side panels (like Palette insights) stay open while other palette controls are used and close via toggle, close button, or Esc; see `PaletteInsights.tsx` and `src/lib/layout.ts`.
+
+## Summary
+
+| ID | Type | Priority | Status | Item |
+| --- | --- | --- | --- | --- |
+| [F-01](#f-01--extract-colors-from-an-image) | Feature | P1 | Done | Extract colors from an image |
+| [F-02](#f-02--palette-insights-contrast--statistics) | Feature | P1 | Done | Palette insights: contrast + statistics |
+| [F-03](#f-03--color-blindness-palette-preview) | Feature | P1 | Done | Color blindness palette preview |
+| [F-04](#f-04--palette-adjustments-hue-saturation-brightness-temperature) | Feature | P1 | Done | Palette adjustments: hue, saturation, brightness, temperature |
+| [F-05](#f-05--palette-history-viewer) | Feature | P1 | Done | Palette history viewer |
+| [F-06](#f-06--drag-to-reorder-swatches) | Feature | P2 | Planned | Drag to reorder swatches |
+| [F-07](#f-07--export-import-and-copy-all) | Feature | P2 | Planned | Export, import, and copy all |
+| [F-08](#f-08--saved--favorite-palettes) | Feature | P2 | Planned | Saved / favorite palettes |
+| [F-09](#f-09--shade-and-tint-ramps) | Feature | P2 | Planned | Shade and tint ramps |
+| [F-10](#f-10--redo-stack) | Feature | P2 | Planned | Redo stack |
+| [F-11](#f-11--generation-defaults-and-preferences) | Feature | P3 | Exploring | Generation defaults and preferences |
+| [F-12](#f-12--keyboard-shortcuts-help-overlay) | Feature | P3 | Exploring | Keyboard shortcuts help overlay |
+| [F-13](#f-13--choose-the-harmony-anchor) | Feature | P3 | Exploring | Choose the harmony anchor |
+| [B-01](#b-01--restore-keyboard-focus-after-removing-a-swatch) | Bug | P1 | Confirmed | Restore keyboard focus after removing a swatch |
+| [B-02](#b-02--sync-palette-state-across-browser-tabs) | Bug | P2 | Confirmed | Sync palette state across browser tabs |
+| [B-03](#b-03--handle-canceled-native-color-picker-sessions) | Bug | P2 | Needs reproduction | Handle canceled native color picker sessions |
+| [B-04](#b-04--cross-browser-audit-and-fixes) | Bug | P2 | Planned | Cross-browser audit and fixes |
+| [Q-01](#q-01--browser-based-layout-and-interaction-smoke-suite) | Quality | P2 | Planned | Browser-based layout and interaction smoke suite |
+| [Q-02](#q-02--centralized-versioned-storage-migrations) | Quality | P2 | Planned | Centralized versioned storage migrations |
+
+---
+
+## Requested features
+
+### F-01 · Extract colors from an image
+
+**Priority:** P1 · **Status:** Done (2026-12-18)
+
+**Goal:** Build a palette from an uploaded image without sending the image anywhere.
+
+**Delivered**
+- Toolbar image button opens a native `<dialog>` with dropzone/browse, loading, result, and inline error states.
+- Window-wide image drop (with full-page overlay) and clipboard paste open the dialog directly; paste is ignored in editable fields and text-only pastes are ignored. Drop and paste also work inside the dialog to replace the image.
+- Accepts PNG, JPEG, WebP, and GIF (first frame) up to 25 MB. Decodes locally via `createImageBitmap` with an `<img>` + canvas fallback, downscales to a 512px longest edge, and ignores pixels with alpha below 128.
+- Pure OKLab k-means++ extraction with deterministic fixed-seed randomness, dominance-ordered clusters, and OKLCH tonal variations when the image has fewer distinct colors than requested.
+- Palette size stepper controls final palette size including locked colors (minimum `max(2, locked + 1)`, max 16, default current size). Locked swatches keep position/hex/lock/ID; shrinking removes rightmost unlocked swatches first; growing appends colors.
+- Preview shows the exact arranged result with lock badges and click-to-copy hex chips with inline feedback.
+- Apply is one undoable action, preserves Harmony/Mood, syncs URL/storage, and closes with focus returned to the Extract button. All-locked palettes get the unlock hint instead of opening.
+- Global palette shortcuts pause while the dialog is open; Esc, Cancel, close button, and backdrop click close without changing the palette.
+- Chroma-preserving gamut tolerance fix for sRGB cube corners (e.g. `#0000FF` round-trips through OKLCH).
+- Covered by unit and integration tests (`imageFiles`, `imageExtract`, `imageDecode`, `paletteState`, `AppImageExtraction`) and verified in Chromium at desktop and mobile sizes.
+
+---
+
+### F-02 · Palette insights: contrast + statistics
+
+**Priority:** P1 · **Status:** Done (2026-12-18)
+
+**Goal:** An on-demand panel that answers "Is this palette accessible, balanced, and varied?" — covering both contrast checking and general statistics.
+
+**Delivered**
+- Toolbar **Palette insights** button toggles a docked right sidebar (`<aside>`, labelled complementary region; about 32% of the window clamped to 320–400px). At ≥720px it sits beside the palette stage and shrinks the stage by exactly its own width; below 720px it becomes a full-height right drawer so the palette keeps a usable width. Focus moves into the sidebar on open; the close button, the toolbar toggle, and Esc (when focus is in the sidebar, on its trigger, or on the page; an open picker handles Esc first) close it and return focus to the trigger. Header/footer stay pinned while the sidebar scrolls.
+- **Stage-width responsiveness:** layout is driven by the space left after the sidebar docks, not just `window.innerWidth` (`src/lib/layout.ts`). The palette can flip between columns and stacked rows, the harmony/mood pickers move to a second header row, and toolbar labels collapse when the stage narrows; CSS uses `@container stage` queries for the remaining stage-scoped breakpoints. Sidebar docking/width constants live in `src/config.ts`.
+- **Live updates:** the sidebar and palette can be used together — clicking palette controls, opening pickers, and opening the image extraction dialog do not close the sidebar. Global `Space` and `Cmd/Ctrl+Z` still regenerate/undo while focus is inside the sidebar, and all statistics refresh immediately.
+- **Contrast section**
+  - Highest- and lowest-contrast pair cards with ratio, tier, and explicit Normal AA/AAA and Large AA/AAA pass/fail results.
+  - Per-swatch contrast table vs black and white, plus recommended text ink (`readableInk`) and its ratio.
+  - Full pairwise WCAG 2.x contrast matrix with ratio + tier (`AAA`, `AA`, `AA-L`, `Fail`), highest/lowest cell highlights, full pass breakdowns in tooltips/ARIA labels, sticky headers/first column, keyboard-scrollable region, and a legend.
+  - Adjacent swatch advisory listing adjacent pairs below the 3:1 non-text threshold.
+- **Statistics section:** color count with chromatic/neutral split (generator achromatic threshold), OKLCH lightness min/max/average, average chroma, minimal hue spread, hue-family coverage for explicit harmonies (rotation-inferred, counts near-neutral tones with a discernible hue), closest pair with ΔE_OK, near-duplicate warning below ΔE_OK 0.020, and spacing pass/fail against the generator's count-aware target (active harmony, or base target in Auto). Auto harmony omits family coverage rather than storing extra state.
+- **Copy report:** copies a readable Markdown report (harmony/mood, palette, highest/lowest contrast with pass breakdowns, advisories, per-swatch table, Matrix in a code block, legend, statistics) with inline copied/failed button states and an aria-live announcement.
+- **Responsive/accessibility:** sticky header/footer inside a scrollable sidebar; stats tiles, responsive highlight cards, mobile layout down to 320px (matrix cells keep a fixed width with horizontal scrolling and no nested vertical scroll on compact screens; swatch hex hidden visually but kept in accessible names), semantic headings/tables/definition lists; header adapts compact branding below 360px and compact sizing extends to 470px so the added toolbar button fits.
+- **Pure analysis module** (`src/lib/insights.ts`) reused by UI and report formatting; `ACHROMATIC_CHROMA` exported from `generator.ts` for consistent neutral classification.
+- Covered by `insights.test.ts`, `layout.test.ts`, and `AppInsights.test.tsx` (boundaries, matrix/pairs, hue spread/coverage, near-duplicate/spacing warnings, report formatting, live Space/Ctrl+Z updates, focus/dismissal, copy success/failure, sidebar stage shrink and stage-width layout flips) and verified in Chromium from 320–1440px with 5- and 16-color palettes, including sidebar-open geometry at docked and drawer widths.
+
+---
+
+### F-03 · Color blindness palette preview
+
+**Priority:** P1 · **Status:** Done (2026-12-18)
+
+**Goal:** View how the current palette appears with protanopia, deuteranopia, tritanopia, or achromatopsia.
+
+**Delivered**
+- Toolbar **eye icon** (or a third chip in the compact picker row on narrow stages) opens a labeled **Color vision simulation** radio-group popover with Off, Protanopia, Deuteranopia, Tritanopia, and Achromatopsia (severity 1.0). Supports roving arrow keys, `Home`/`End`, `Enter`, Esc/outside/focus-out dismissal, focus restoration, and the same one-shot Space-generate guard as the harmony/mood pickers.
+- **Pure transform module** (`src/lib/colorVision.ts`): Machado, Oliveira & Fernandes (2009) linear-sRGB matrices for protanopia/deuteranopia/tritanopia and Rec. 709 relative-luminance grayscale for achromatopsia. Channels are clamped/gamut-mapped back to sRGB and returned as normalized uppercase `#RRGGBB`; every swatch stays a valid color.
+- **All swatches simulate live** via `simulateColorVision` in `ColorSwatch`: `--swatch` uses the simulated color and `readableInk` recomputes `--ink` from that simulated background so labels and icon controls remain legible. Hex labels, editing, Copy, locks, and accessible names keep original values.
+- **View-only UI state:** the mode lives only in App state (not `paletteState`), so switching modes never changes stored/saved colors, locks, undo history, URL parameters, share links, or copied hex; it does not close the insights sidebar. Palette edits/regenerations/undo while active re-simulate immediately; reload resets to Off.
+- **Persistent active banner** (`ColorVisionBanner.tsx`): region labelled "Color vision simulation active" with live text `Simulating <mode> — hex codes remain original`, the note "Approximation only — not a medical diagnostic.", and an **Exit** button that instantly restores original colors. The same approximation note appears in the picker subtitle. Mode changes are signaled with text/state, not color alone.
+- **Responsive placement:** icon-only in the toolbar at desktop/mid widths, third chip in the second header row at stage widths ≤560px; responsive CSS hides the brand wordmark at ≤600px to make room, keeps 320px views overflow-free, and keeps the banner in flow under stacked headers vs. centered below the toolbar in columns mode.
+- Covered by `colorVision.test.ts` (metadata, identity, achromatopsia equal channels, Machado reference vectors, gamut validity, palette order) and `AppColorVision.test.tsx` (accessible picker, all modes across every swatch/ink, original copy/hex/state, undo/sidebar interactions, keyboard/Esc/reload reset, responsive placement), and verified in Chromium from 320–1440px with 5- and 16-color palettes, dense layout, and docked-sidebar states. Later extension: protanomaly/deuteranomaly/tritanomaly severity slider (not included).
+
+---
+
+### F-04 · Palette adjustments: hue, saturation, brightness, temperature
+
+**Priority:** P1 · **Status:** Done (2026-12-18)
+
+**Goal:** Let users nudge the whole palette's color character without regenerating it.
+
+**Delivered**
+- Toolbar **sliders icon** toggles a docked right **Palette adjustments** sidebar sharing the Palette insights sidebar slot/width/drawer behavior (one right sidebar at a time; ≥720px shrinks the stage, <720px becomes a full-height drawer). Focus moves into the panel; close button, Cancel, toolbar toggle, and Esc close it and restore focus to the trigger. Switching sidebars or closing cancels any uncommitted preview.
+- **Pure OKLCH transform module** (`src/lib/adjustments.ts`): `adjustColor`, `adjustPalette`, `adjustSwatches`, `ZERO_ADJUSTMENTS`, limits, and `hasAdjustmentOffsets`, deterministic and seeded-free.
+  - Hue `-180°…+180°` wraps around the hue circle (±180° match).
+  - Saturation `-100…+100` scales relative chroma (`1 + value/100`); `-100` removes chroma.
+  - Brightness `-100…+100` offsets OKLCH lightness (`±1`), clamped to `[0, 1]`; endpoints map to black/white.
+  - Temperature `-100 (cool)…+100 (warm)` pulls hues toward blue-cyan `220°` / yellow-orange `70°` by up to 45% and boosts chroma up to 25%; neutrals with zero chroma stay neutral. All outputs go through existing chroma-preserving `oklchToHex` gamut mapping and stay valid uppercase hex.
+  - Zero offsets return the normalized input without an OKLCH round-trip (exact identity).
+- **Four accessible controls:** labeled range sliders + numeric `<output>` readouts with `aria-valuetext`, hints, visible focus styling, and explicit arrow/PageUp/PageDown/Home/End keyboard handling. Per-control gradient tracks (hue wheel, saturation, brightness, cool↔warm); disabled state for all-locked palettes with an unlock hint.
+- **Lock-aware live preview:** `PaletteAdjustments.tsx` drives preview offsets in UI state; App computes preview swatches with `adjustSwatches` and passes them to `Palette` so unlocked swatch backgrounds/hex labels update live while locked swatches stay untouched (partial-lock note shows count). Committed state, undo history, URL, and `localStorage` are not touched until Apply; palette-mutating actions outside the panel cancel pending offsets first.
+- **Commit/reset/cancel semantics:** **Apply** dispatches one new `applyAdjustments` reducer action (`colors[]`) that validates/normalizes, ignores locked swatches, compares for no-op, and records a single undo snapshot; hook exposes `applyAdjustments(offsets)`. Apply resets sliders to zero for a new session, keeps the sidebar open, focuses the panel, and announces "Adjustments applied"; URL/storage sync then. **Reset** zeroes sliders and restores the pre-adjustment preview without history; **Cancel**/close/Esc/toggle discard preview and close without history (no-op sessions never push history).
+- **Layout fit:** toolbar gained the adjustments icon; desktop sidebar widths still 320–400px; stage-width layout and responsive breakpoints adjusted (style pickers collapse to icons 561–979px, share label appears at ≥1040px stage, brand wordmark hides ≤680px, compact brand hides ≤400px, Generate becomes icon-only ≤360px) so toolbars stay collision-free down to 320px.
+- Covered by `adjustments.test.ts` (identity, hue wrap, saturation neutralization/scale, brightness clamp/gamut, temperature direction/chroma, neutral preservation, palette/swatch lock preservation), `paletteState.test.ts` (`applyAdjustments` single snapshot, locks, invalid/no-op rejection by reference), and `AppAdjustments.test.tsx` (sidebar accessibility/focus, live preview without URL/storage/undo sync, single Apply+Undo cycle, Reset/Cancel/close/Esc, locking/all-locked hints, sidebar switching, width/layout responsiveness), verified in Chromium at 320–1440px with 5/16 colors, worst-case picker labels, and docked/drawer sidebar states.
+
+---
+
+### F-05 · Palette history viewer
+
+**Priority:** P1 · **Status:** Done (2026-12-18)
+
+**Goal:** A durable, browsable list of palettes from earlier in the session (and previous sessions), separate from the linear Undo stack.
+
+**Delivered**
+- Toolbar **history icon** toggles a docked right **Palette history** sidebar sharing the single right-sidebar slot with Palette insights/adjustments (one at a time, shrinks stage ≥720px, full-height drawer <720px, sticky header/footer, focus on panel, Esc/close/toggle with focus return; stays open across palette actions and cancels pending adjustment previews when switching).
+- **Durable history store** (`src/lib/paletteHistory.ts`): `PaletteHistoryRecord` (id, normalized colors, harmony/mood, epoch timestamp), `recordHistoryEntry`, `deleteHistoryEntry`, `clearHistoryEntries`, `historyRecordMatchesPalette`, timestamp formatters, and versioned `readStoredHistory`/`saveStoredHistory` under separate key `hueshift.history.v1` with snapshot `{ version: 1, entries }`.
+  - Newest-first, capped at `PALETTE_HISTORY_LIMIT = 100` with oldest eviction; consecutive duplicates (same colors + settings as newest) are not recorded again; invalid palettes/settings ignored.
+  - Storage validation drops malformed entries/duplicate ids/wrong versions, normalizes colors, caps lists; corrupt JSON and quota/access failures are silently tolerated.
+- **Commit-point recording in `usePalette`**: generation, harmony/mood changes that regenerate unlocked colors, completed hex edits, explicit native color-picker commit (new `onColorCommit` path from `ColorSwatch` on `change`; preview `input` events do not record), add/remove color actions, image extraction apply, and adjustments apply. Lock toggles, intermediate previews, all-locked setting-only changes, undo, and consecutive duplicates are never recorded. History writes persist only on these committed history changes, separate from the in-memory 50-step undo stack.
+- **Restore/undo semantics:** new reducer action `restoreHistory` validates colors/settings, creates fresh unlocked swatches (resetting locks), restores settings, and pushes the previous palette/locks/settings onto the undo stack; hook `restoreHistory(record)` does not record a duplicate entry. URL/storage sync after restore; Undo returns the exact previous palette including snapshot locks and settings. Deleting/clearing entries never touches palette state or undo stack.
+- **Sidebar UI** (`PaletteHistoryPanel.tsx`): empty state; scrollable newest-first list with swatch strip, full hex list, `Harmony · Mood` labels, relative + absolute `<time>` timestamp, Current badge when colors+settings match the live palette, accessible Select button (disabled for Current) and Delete button whose labels include timestamp and hex colors; Selecting keeps the panel open and announces "Palette restored from history".
+- **Clear all with inline confirmation:** footer Clear all reveals `Clear all N saved palettes? This can't be undone.` with Cancel and Clear all confirmation buttons; cancelling leaves entries intact, confirming empties the list and persists the empty snapshot.
+- **Layout fit:** third right-sidebar toolbar icon added; stage-width breakpoints tuned again (style pickers icon-only 561–999px, picker labels ≥1000px, share label ≥1080px, brand wordmark hides ≤700px with extra 561–590 band, compact brand hides ≤420px, Generate icon-only ≤360px) keeping toolbars collision-free from 320–1440px.
+- Covered by `paletteHistory.test.ts` (record/normalize/dedupe/cap, delete/clear/match, persistence/corruption/oversize/quota, time formatting), `paletteState.test.ts` (`restoreHistory`, lock reset, single undo snapshot, undo lock restoration, invalid/no-op cases), and `AppHistory.test.tsx` (side-panel accessibility/empty state, commit points and non-records, native picker preview vs commit, all-locked settings, restore/settings/locks/URL/storage/undo/no duplicates, delete current/other + undo preservation, clear confirmation, persistence reload + corrupt storage, adjustments interaction + sidebar switching, Esc/close/toggle focus, responsive stage layout), verified in Chromium from 320–1440px with empty/populated/confirm states and docked/drawer sidebars.
+
+---
+
+## Additional planned features
+
+### F-06 · Drag to reorder swatches
+
+**Priority:** P2 · **Status:** Planned
+
+- Reorder swatches with pointer/touch drag and keyboard "move left/right" controls (accessible buttons/shortcut), preserving hex, lock, and stable swatch IDs.
+- Reordering is undoable, updates URL/storage, and keeps header/action focus stable.
+- Tests for drag events and keyboard moves; verify responsiveness with 2–16 colors.
+
+### F-07 · Export, import, and copy all
+
+**Priority:** P2 · **Status:** Planned
+
+- Export current palette + harmony/mood as: CSS custom properties, JSON (versioned schema), and downloadable palette card (SVG, plus PNG render); optional "copy all hex".
+- Import JSON with validation, preview, and undoable apply; reject malformed/out-of-range files gracefully.
+- Keep all exports client-side; tests for serializers/validators and download triggers.
+
+### F-08 · Saved / favorite palettes
+
+**Priority:** P2 · **Status:** Planned
+
+- Explicitly star/save palettes with optional name and tags; separate storage and UI from F-05 history (history is automatic, favorites are curated).
+- Browse, rename, delete, filter/search; selecting a saved palette restores colors/settings and is undoable.
+- Planned storage approach: localStorage with export/import; cloud sync only if accounts become a goal.
+
+### F-09 · Shade and tint ramps
+
+**Priority:** P2 · **Status:** Planned
+
+- Expand any swatch (or a palette) into a tonal ramp (e.g. 50–900 scale) in OKLCH toward lighter/darker tints with gamut mapping; copy individual ramp colors or the full ramp.
+- Locked/manual constraints respected where relevant; no changes to current palette unless user applies a ramp color.
+- Tests for ramp ordering, gamut validity, and contrast readability of ramp labels.
+
+### F-10 · Redo stack
+
+**Priority:** P2 · **Status:** Planned
+
+- Add redo (`Shift+Cmd/Ctrl+Z` and toolbar affordance) paired with undo; new actions clear redo; snapshots carry colors + settings with the existing lock-merge semantics.
+- Tests for undo/redo sequences across generation, settings, edits, add/remove, and lock toggles.
+
+### F-11 · Generation defaults and preferences
+
+**Priority:** P3 · **Status:** Exploring
+
+- User-level defaults for starting color count (2–16), default harmony, and default mood, stored locally (currently new palettes start at 5 colors with Auto/Auto from `config.ts` / `harmonies.ts`).
+- Possibly allow pinning the color count across reloads while keeping shareable URLs unchanged; test migration/compat.
+
+### F-12 · Keyboard shortcuts help overlay
+
+**Priority:** P3 · **Status:** Exploring
+
+- `?` or toolbar help action opens an accessible shortcut reference (Space, Cmd/Ctrl+Z, picker arrows/Enter/Esc, hex edit Enter/Esc, future redo/adjustment shortcuts).
+- Focus-trapped dialog, closes with Esc and returns focus; no impact on palette shortcuts while open.
+
+### F-13 · Choose the harmony anchor
+
+**Priority:** P3 · **Status:** Exploring
+
+- Advanced control to choose which chromatic swatch anchors explicit harmonies (currently the first chromatic locked swatch) or to preview anchors when none are locked.
+- Could help when multiple locks conflict with the chosen scheme; needs clear UX in picker/palette and tests for anchor selection with Auto scoring.
+
+---
+
+## Bug fixes and hardening
+
+### B-01 · Restore keyboard focus after removing a swatch
+
+**Priority:** P1 · **Status:** Confirmed
+
+- **Current:** Removing a swatch via its focused button unmounts that button, so keyboard focus falls back to `<body>`.
+- **Expected:** Move focus to the next swatch's remove or hex button (or the previous swatch's control when removing the last); when removal becomes disabled at the 2-color minimum, focus a sensible fallback (e.g. Add or Generate). Add an integration test using keyboard activation.
+
+### B-02 · Sync palette state across browser tabs
+
+**Priority:** P2 · **Status:** Confirmed
+
+- **Current:** `usePalette` reads `localStorage` only at startup. Another open tab keeps stale state and can overwrite newer storage/URL state on its next action.
+- **Expected:** Listen for `storage` events on the palette (and future history/favorites) keys, reconcile safely without update loops, and avoid spurious dirty writes. Alternatively detect conflicts and prompt before overwriting. Test with simulated storage events.
+
+### B-03 · Handle canceled native color picker sessions
+
+**Priority:** P2 · **Status:** Needs reproduction
+
+- **Risk:** `previewColor` records one snapshot on the first `input` event. In browsers that emit `input` while the OS picker is open and then allow cancel, the preview may stay applied and/or leave an undo snapshot even though the user canceled.
+- **Action:** Audit Chromium, Firefox, and Safari event sequences. Restore the pre-picker color when the picker is canceled (or if the final value equals the start color, drop the no-op snapshot). Add regression tests where the event sequence can be simulated.
+
+### B-04 · Cross-browser audit and fixes
+
+**Priority:** P2 · **Status:** Planned
+
+- Verify Firefox and Safari (desktop + iOS) for: native color input lifecycle, clipboard fallback (`execCommand`), `color-mix()`, container queries, `backdrop-filter`, `100dvh`/mobile keyboard behavior, popover focus/scroll, and font loading.
+- Fix any issues found and document any browser-specific limitations.
+
+---
+
+## Quality and platform enablers
+
+### Q-01 · Browser-based layout and interaction smoke suite
+
+**Priority:** P2 · **Status:** Planned
+
+- Add a browser test tool (e.g. Playwright as a dev dependency, with an optional script kept out of the default `npm test`) covering:
+  - No toolbar overlap/overflow at 320, 360, 430/431, 560/561, 900/901, 980, 1024, 1440px.
+  - Picker popovers open within the viewport, scroll when needed, and close via Esc/outside; compact-row layout at ≤560px.
+  - Core keyboard flow and URL/share/clipboard behavior.
+  - Selected screenshot snapshots for header, popovers, and dense 16-color layouts.
+- This replaces the manual Chromium checks currently required by `AGENTS.md` for layout changes.
+
+### Q-02 · Centralized versioned storage migrations
+
+**Priority:** P2 · **Status:** Planned
+
+- F-05, F-08, and F-11 add more persisted state beyond `hueshift.palette.v1`. Introduce a small storage module with schema versions and migration functions before adding those keys.
+- Keep backward compatibility with existing v1 snapshots (missing `harmony`/`mood` default to Auto) and cover migrations with tests, including corrupted JSON and quota failures.
+
+---
+
+## Out of scope for now
+
+These are deliberately not planned until the product moves beyond a local-first browser tool: user accounts and cloud sync, community/public palette feeds, team workspaces, collaboration, and backend-hosted AI palette generation. Revisit only with an explicit backend/product decision.

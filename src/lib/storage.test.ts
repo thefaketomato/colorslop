@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest'
+import { STORAGE_KEY } from '../config'
+import { readStoredPalette, saveStoredPalette, validateSnapshot } from './storage'
+import type { StorageLike } from './storage'
+
+function memoryStorage(initial: Record<string, string> = {}): StorageLike & { data: Record<string, string> } {
+  const data = { ...initial }
+  return {
+    data,
+    getItem: (key) => (key in data ? data[key] : null),
+    setItem: (key, value) => {
+      data[key] = value
+    },
+  }
+}
+
+const SNAPSHOT = {
+  colors: ['#FF0000', '#00FF00'],
+  locked: [true, false],
+  harmony: 'triadic' as const,
+  mood: 'vivid' as const,
+}
+
+describe('validateSnapshot', () => {
+  it('accepts normalized palettes with locks and settings', () => {
+    expect(
+      validateSnapshot({
+        colors: ['#ff0000', '00ff00'],
+        locked: [true, false],
+        harmony: 'triadic',
+        mood: 'vivid',
+      }),
+    ).toEqual(SNAPSHOT)
+  })
+
+  it('loads older snapshots without settings as Auto/Auto', () => {
+    expect(
+      validateSnapshot({ colors: ['#FF0000', '#00FF00'], locked: [true, false] }),
+    ).toEqual({
+      colors: ['#FF0000', '#00FF00'],
+      locked: [true, false],
+      harmony: 'auto',
+      mood: 'auto',
+    })
+  })
+
+  it('falls back to Auto for unknown settings values', () => {
+    expect(
+      validateSnapshot({
+        colors: ['#FF0000', '#00FF00'],
+        locked: [false, false],
+        harmony: 'triad',
+        mood: 'pastel',
+      }),
+    ).toEqual({
+      colors: ['#FF0000', '#00FF00'],
+      locked: [false, false],
+      harmony: 'auto',
+      mood: 'auto',
+    })
+  })
+
+  it('accepts Auto explicitly and partial settings', () => {
+    expect(
+      validateSnapshot({
+        colors: ['#FF0000', '#00FF00'],
+        harmony: 'monochromatic',
+        mood: 'nope',
+      }),
+    ).toMatchObject({ harmony: 'monochromatic', mood: 'auto' })
+    expect(
+      validateSnapshot({
+        colors: ['#FF0000', '#00FF00'],
+        harmony: 'auto',
+        mood: 'soft',
+      }),
+    ).toMatchObject({ harmony: 'auto', mood: 'soft' })
+  })
+
+  it('defaults missing or malformed locks to unlocked', () => {
+    expect(validateSnapshot({ colors: ['#FF0000', '#00FF00'] })).toEqual({
+      colors: ['#FF0000', '#00FF00'],
+      locked: [false, false],
+      harmony: 'auto',
+      mood: 'auto',
+    })
+    expect(validateSnapshot({ colors: ['#FF0000', '#00FF00'], locked: [true] })).toEqual({
+      colors: ['#FF0000', '#00FF00'],
+      locked: [false, false],
+      harmony: 'auto',
+      mood: 'auto',
+    })
+  })
+
+  it('rejects malformed snapshots', () => {
+    expect(validateSnapshot(null)).toBeNull()
+    expect(validateSnapshot('nope')).toBeNull()
+    expect(validateSnapshot({})).toBeNull()
+    expect(validateSnapshot({ colors: 'FF0000' })).toBeNull()
+    expect(validateSnapshot({ colors: ['#FF0000'] })).toBeNull()
+    expect(validateSnapshot({ colors: Array.from({ length: 17 }, () => '#FF0000') })).toBeNull()
+    expect(validateSnapshot({ colors: ['#FF0000', 'not-a-color'] })).toBeNull()
+    expect(validateSnapshot({ colors: ['#FF0000', 123] })).toBeNull()
+  })
+})
+
+describe('storage helpers', () => {
+  it('returns null when nothing is stored or storage is unavailable', () => {
+    expect(readStoredPalette(memoryStorage())).toBeNull()
+    expect(readStoredPalette(null)).toBeNull()
+  })
+
+  it('saves and reads a palette with settings round-trip', () => {
+    const storage = memoryStorage()
+    saveStoredPalette(SNAPSHOT, storage)
+    expect(JSON.parse(storage.data[STORAGE_KEY])).toEqual(SNAPSHOT)
+    expect(readStoredPalette(storage)).toEqual(SNAPSHOT)
+  })
+
+  it('reads legacy stored JSON without settings', () => {
+    const storage = memoryStorage({
+      [STORAGE_KEY]: JSON.stringify({ colors: ['#FF0000', '#00FF00'], locked: [true, false] }),
+    })
+    expect(readStoredPalette(storage)).toEqual({
+      colors: ['#FF0000', '#00FF00'],
+      locked: [true, false],
+      harmony: 'auto',
+      mood: 'auto',
+    })
+  })
+
+  it('ignores corrupted JSON', () => {
+    const storage = memoryStorage({ [STORAGE_KEY]: '{not json' })
+    expect(readStoredPalette(storage)).toBeNull()
+  })
+
+  it('swallows storage exceptions', () => {
+    const throwing: StorageLike = {
+      getItem: () => {
+        throw new Error('blocked')
+      },
+      setItem: () => {
+        throw new Error('quota')
+      },
+    }
+    expect(readStoredPalette(throwing)).toBeNull()
+    expect(() => saveStoredPalette(SNAPSHOT, throwing)).not.toThrow()
+  })
+})
