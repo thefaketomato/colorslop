@@ -322,10 +322,18 @@ describe('palette adjustments sidebar', () => {
     expect(saturationValue).toHaveAttribute('min', '-100')
     expect(temperatureValue).toHaveAttribute('max', '100')
 
-    // Positive typed value updates slider/palette live, keeping preview-only.
+    // Typing does not apply until Enter: slider/palette stay put while editing.
     hueValue.focus()
     await user.clear(hueValue)
-    await user.type(hueValue, '45{Enter}')
+    await user.type(hueValue, '45')
+    expect(hueValue).toHaveValue(45)
+    expect(hueSlider).toHaveValue('0')
+    expect(getHexes()).toEqual(original)
+    expect(window.location.search).toBe(searchBefore)
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBe(storageBefore)
+    expect(within(panel).getByRole('button', { name: 'Apply' })).toBeDisabled()
+
+    await user.keyboard('{Enter}')
     expect(hueValue).toHaveValue(45)
     expect(hueSlider).toHaveValue('45')
     expect(hueValue).toHaveFocus()
@@ -333,28 +341,42 @@ describe('palette adjustments sidebar', () => {
     expect(window.location.search).toBe(searchBefore)
     expect(window.localStorage.getItem(STORAGE_KEY)).toBe(storageBefore)
 
-    // Negative typed values work (including typing the minus sign).
+    // Negative typed values work and still wait for Enter.
     temperatureValue.focus()
     await user.clear(temperatureValue)
-    await user.type(temperatureValue, '-40{Enter}')
+    await user.type(temperatureValue, '-40')
+    expect(temperatureValue).toHaveValue(-40)
+    expect(temperatureSlider).toHaveValue('0')
+    expect(getHexes()).toEqual(adjustPalette(original, offsets({ hue: 45 })))
+    await user.keyboard('{Enter}')
     expect(temperatureValue).toHaveValue(-40)
     expect(temperatureSlider).toHaveValue('-40')
     expect(getHexes()).toEqual(adjustPalette(original, offsets({ hue: 45, temperature: -40 })))
 
-    // Out-of-range entries clamp to the control limits on input.
+    // Out-of-range entries stay as typed until Enter, then clamp.
     brightnessValue.focus()
     await user.clear(brightnessValue)
     await user.type(brightnessValue, '999')
+    expect(brightnessValue).toHaveValue(999)
+    expect(brightnessSlider).toHaveValue('0')
+    expect(getHexes()).toEqual(adjustPalette(original, offsets({ hue: 45, temperature: -40 })))
+    await user.keyboard('{Enter}')
     expect(brightnessValue).toHaveValue(100)
     expect(brightnessSlider).toHaveValue('100')
     expect(getHexes()).toEqual(
       adjustPalette(original, offsets({ hue: 45, temperature: -40, brightness: 100 })),
     )
 
-    // Clearing and blurring without a valid number restores the current value.
+    // Uncommitted drafts revert on blur or empty Enter without applying.
     await user.clear(temperatureValue)
-    expect(temperatureValue).toHaveValue(null)
+    await user.type(temperatureValue, '99')
+    expect(temperatureValue).toHaveValue(99)
+    expect(temperatureSlider).toHaveValue('-40')
     fireEvent.blur(temperatureValue)
+    expect(temperatureValue).toHaveValue(-40)
+    expect(temperatureSlider).toHaveValue('-40')
+    await user.clear(temperatureValue)
+    await user.keyboard('{Enter}')
     expect(temperatureValue).toHaveValue(-40)
     expect(temperatureSlider).toHaveValue('-40')
 
@@ -383,7 +405,9 @@ describe('palette adjustments sidebar', () => {
     expect(getHexes()).toEqual(original)
 
     await user.clear(hueValue)
-    await user.type(hueValue, '30{Enter}')
+    await user.type(hueValue, '30')
+    expect(getHexes()).toEqual(original)
+    await user.keyboard('{Enter}')
     const expected = adjustPalette(original, offsets({ hue: 30 }))
     expect(getHexes()).toEqual(expected)
     await user.click(within(panel).getByRole('button', { name: 'Apply' }))

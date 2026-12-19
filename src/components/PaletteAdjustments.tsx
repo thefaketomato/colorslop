@@ -100,7 +100,9 @@ function AdjustmentValueInput({
     if (input.value !== next) input.value = next
   }, [value])
 
-  const commitCurrent = () => {
+  // Apply a typed value only when Enter is pressed (or via spinbutton step
+  // keys). Invalid/empty drafts revert to the current committed offset.
+  const applyCurrent = () => {
     const input = inputRef.current
     if (!input) return
     const raw = input.value.trim()
@@ -110,6 +112,11 @@ function AdjustmentValueInput({
       : clampAdjustmentValue(value, min, max)
     input.value = String(next)
     if (next !== value) onChange(next)
+  }
+
+  const revertCurrent = () => {
+    const input = inputRef.current
+    if (input) input.value = String(clampAdjustmentValue(value, min, max))
   }
 
   return (
@@ -127,22 +134,13 @@ function AdjustmentValueInput({
       aria-label={`${label} value`}
       aria-valuetext={adjustmentValueText(controlKey, value)}
       aria-describedby={describedBy}
-      title={`Enter exact ${label.toLowerCase()} value (${min} to ${max})`}
+      title={`Enter exact ${label.toLowerCase()} value (${min} to ${max}), then press Enter`}
       autoComplete="off"
-      onChange={(event) => {
-        const raw = event.currentTarget.value
-        if (raw.trim() === '') return
-        const parsed = Number(raw)
-        if (!Number.isFinite(parsed)) return
-        const next = clampAdjustmentValue(parsed, min, max)
-        event.currentTarget.value = String(next)
-        if (next !== value) onChange(next)
-      }}
-      onBlur={commitCurrent}
+      onBlur={revertCurrent}
       onKeyDown={(event) => {
         if (event.key === 'Enter') {
           event.preventDefault()
-          commitCurrent()
+          applyCurrent()
           return
         }
         if (disabled) return
@@ -318,7 +316,7 @@ export function PaletteAdjustments({
           <Info size={15} strokeWidth={2.1} aria-hidden="true" />
           <span>
             Live preview only — changes are not saved to the URL or local storage until
-            you apply them.
+            you apply them. Sliders preview live; typed values apply when you press Enter.
           </span>
         </p>
 
