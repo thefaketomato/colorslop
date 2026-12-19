@@ -46,6 +46,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [Q-01](#q-01--browser-based-layout-and-interaction-smoke-suite) | Quality | P2 | Planned | Browser-based layout and interaction smoke suite |
 | [Q-02](#q-02--centralized-versioned-storage-migrations) | Quality | P2 | Planned | Centralized versioned storage migrations |
 | [F-14](#f-14--pick-a-new-name-for-the-app) | Feature | P3 | Done | Pick a new name for the app |
+| [F-15](#f-15--unified-swatch-color-editor-ramp--picker) | Feature | P2 | Planned | Unified swatch color editor (ramp + picker) |
 
 ---
 
@@ -250,6 +251,17 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 - Local storage keys now use `colorslop.palette.v1`, `colorslop.history.v1`, `colorslop.favorites.v1`, and `colorslop.preferences.v1`.
 - Added backward-compatible migration: reads fall back to the pre-rename `hueshift.*` keys only when the new key is absent, validate the legacy data, and copy it to the new key; new keys always take precedence. Covered by storage/history/favorites tests.
 - Internal `hueShift` identifiers in image tonal synthesis are color-theory terminology, not app-name references, and remain unchanged.
+
+### F-15 · Unified swatch color editor (ramp + picker)
+
+**Priority:** P2 · **Status:** Planned
+
+**Goal:** Merge the per-swatch **Open color picker** and **Shade & tint ramp** actions into one trigger that opens a single dialog combining tonal ramp adjustment with a more direct color selector.
+
+- Replace the separate `Pipette` native `<input type="color">` action and `SunMoon` `.swatch__ramp-trigger` action with one swatch action/dialog trigger (freeing a slot in the column action grid and stacked action row; revisit the top-right ramp corner placement and ≤440px/≤360px compact stacked CSS).
+- The dialog keeps the 50–900 shade/tint ramp grid (step copy, Copy full ramp, Apply/Current) and adds a direct color selector in the same dialog (e.g. a 2D color area plus hue and/or channel sliders, editable hex field, and live preview); selecting a ramp step or picking a color updates the same draft so either path can be applied from one place.
+- Preserve existing semantics: explicit Apply commits one color through the normal `setColor` path (single undo step, durable history, URL/storage sync, lock preserved), Cancel/Esc/close/backdrop discards drafts and previews without history, copy actions stay clipboard-only, color vision simulation keeps original hex values, and the modal pauses palette shortcuts/image drop while returning focus to the trigger through `focusWithSpaceGuard` so the next Space generates.
+- Keep the selector keyboard-accessible and responsive from 320–1440px with 5- and 16-color palettes; update/replace `ShadeRampDialog` and its tests (`AppRamps.test.tsx`, swatch/picker tests in `App.test.tsx`) and add pure tests for any new color-math helpers.
 
 ---
 
