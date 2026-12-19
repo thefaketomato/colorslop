@@ -30,6 +30,7 @@ import {
   PaletteHistoryPanel,
 } from './components/PaletteHistoryPanel'
 import { INSIGHTS_SIDEBAR_ID, PaletteInsights } from './components/PaletteInsights'
+import { ShadeRampDialog } from './components/ShadeRampDialog'
 import { StylePicker, type PickerKind } from './components/StylePicker'
 import { PALETTE_LIMITS } from './config'
 import { useFavorites } from './hooks/useFavorites'
@@ -48,6 +49,7 @@ import type { ColorVisionMode } from './lib/colorVision'
 import type { FavoritePalette } from './lib/favorites'
 import { HARMONY_OPTIONS, MOOD_OPTIONS, type HarmonyMode, type MoodMode } from './lib/harmonies'
 import type { PaletteHistoryRecord } from './lib/paletteHistory'
+import type { RampStep } from './lib/ramps'
 import {
   computeSidebarWidth,
   computeStageWidth,
@@ -145,6 +147,17 @@ function App() {
   const [extractRequest, setExtractRequest] = useState<ExtractRequest | null>(null)
   const extractIdRef = useRef(0)
   const extractButtonRef = useRef<HTMLButtonElement>(null)
+  const [rampRequest, setRampRequest] = useState<{
+    swatchId: string
+    trigger: HTMLButtonElement | null
+  } | null>(null)
+  const rampOpen = rampRequest !== null
+  const rampSwatch = rampRequest
+    ? swatches.find((swatch) => swatch.id === rampRequest.swatchId) ?? null
+    : null
+  const rampIndex = rampSwatch ? swatches.indexOf(rampSwatch) : -1
+  const lastRampTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const wasRampOpenRef = useRef(false)
   const insightsTriggerRef = useRef<HTMLButtonElement>(null)
   const adjustmentsTriggerRef = useRef<HTMLButtonElement>(null)
   const historyTriggerRef = useRef<HTMLButtonElement>(null)
@@ -352,6 +365,39 @@ function App() {
     [importFavorites],
   )
 
+  const handleOpenRamp = useCallback(
+    (swatchId: string, trigger: HTMLButtonElement | null) => {
+      resetAdjustments()
+      setOpenPicker(null)
+      lastRampTriggerRef.current = trigger
+      setRampRequest({ swatchId, trigger })
+    },
+    [resetAdjustments],
+  )
+
+  const handleRampClose = useCallback(() => setRampRequest(null), [])
+
+  const handleRampApply = useCallback(
+    (swatchId: string, hex: string, step: RampStep) => {
+      resetAdjustments()
+      setColor(swatchId, hex)
+      setRampRequest(null)
+      notify(`Applied step ${step} · ${hex}`)
+    },
+    [notify, resetAdjustments, setColor],
+  )
+
+  // Return focus to the swatch's ramp trigger whenever the dialog closes.
+  useEffect(() => {
+    const wasOpen = wasRampOpenRef.current
+    wasRampOpenRef.current = rampOpen
+    if (wasOpen && !rampOpen) {
+      const trigger = lastRampTriggerRef.current
+      if (trigger?.isConnected) trigger.focus()
+      lastRampTriggerRef.current = null
+    }
+  }, [rampOpen])
+
   const handleHarmonySelect = useCallback(
     (harmony: HarmonyMode) => {
       resetAdjustments()
@@ -411,7 +457,7 @@ function App() {
   )
 
   const imageDropActive = useImageImport({
-    enabled: extractRequest === null,
+    enabled: extractRequest === null && !rampOpen,
     onImageFile: (file) => openExtractDialog(file),
     onRejected: notify,
   })
@@ -462,7 +508,7 @@ function App() {
       }
       if (event.defaultPrevented || event.isComposing) return
       // An open picker or modal dialog owns keyboard interaction until it closes.
-      if (activePicker !== null || extractOpen) return
+      if (activePicker !== null || extractOpen || rampOpen) return
 
       const key = event.key.toLowerCase()
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && key === 'z') {
@@ -488,7 +534,7 @@ function App() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [activePicker, extractOpen, handleGenerate, handleUndo])
+  }, [activePicker, extractOpen, handleGenerate, handleUndo, rampOpen])
 
   const undoShortcut = detectApplePlatform() ? '⌘Z' : 'Ctrl+Z'
 
@@ -737,6 +783,7 @@ function App() {
         onColorCommit={handleColorCommit}
         onRemove={handleRemoveColor}
         onReorder={handleReorderSwatches}
+        onOpenRamp={handleOpenRamp}
         onNotify={notify}
       />
 
@@ -825,6 +872,17 @@ function App() {
             </span>
           </div>
         </div>
+      )}
+
+      {rampSwatch && rampIndex >= 0 && (
+        <ShadeRampDialog
+          key={rampSwatch.id}
+          swatch={rampSwatch}
+          index={rampIndex}
+          total={swatches.length}
+          onApply={(hex, step) => handleRampApply(rampSwatch.id, hex, step)}
+          onClose={handleRampClose}
+        />
       )}
 
       {extractRequest && (

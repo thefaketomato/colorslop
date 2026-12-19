@@ -2,7 +2,7 @@
 
 Future features, bug fixes, and quality work. Shipped items stay here with status `Done` so progress remains visible; new work is added as `Planned` or `Exploring`.
 
-_Last updated: 2026-12-18_
+_Last updated: 2026-12-19_
 
 ## Priorities and statuses
 
@@ -34,7 +34,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [F-06](#f-06--drag-to-reorder-swatches) | Feature | P2 | Done | Drag to reorder swatches |
 | [F-07](#f-07--export-import-and-copy-all) | Feature | P2 | Planned | Export, import, and copy all |
 | [F-08](#f-08--saved--favorite-palettes) | Feature | P2 | Done | Saved / favorite palettes |
-| [F-09](#f-09--shade-and-tint-ramps) | Feature | P2 | Planned | Shade and tint ramps |
+| [F-09](#f-09--shade-and-tint-ramps) | Feature | P2 | Done | Shade and tint ramps |
 | [F-10](#f-10--redo-stack) | Feature | P2 | Planned | Redo stack |
 | [F-11](#f-11--generation-defaults-and-preferences) | Feature | P3 | Exploring | Generation defaults and preferences |
 | [F-12](#f-12--keyboard-shortcuts-help-overlay) | Feature | P3 | Exploring | Keyboard shortcuts help overlay |
@@ -194,11 +194,15 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### F-09 · Shade and tint ramps
 
-**Priority:** P2 · **Status:** Planned
+**Priority:** P2 · **Status:** Done (2026-12-19)
 
-- Expand any swatch (or a palette) into a tonal ramp (e.g. 50–900 scale) in OKLCH toward lighter/darker tints with gamut mapping; copy individual ramp colors or the full ramp.
-- Locked/manual constraints respected where relevant; no changes to current palette unless user applies a ramp color.
-- Tests for ramp ordering, gamut validity, and contrast readability of ramp labels.
+**Delivered**
+- Per-swatch **shade & tint trigger** in `ColorSwatch` (sun/moon icon, `Open shade and tint ramp for #RRGGBB`, `aria-haspopup="dialog"`): positioned in the free top-right corner in columns and inline as a fifth swatch action (before Remove) in stacked rows; stage container queries compact stacked actions at ≤440px/≤360px so all five controls stay inside every card from 320px up.
+- **Pure OKLCH ramp module** (`src/lib/ramps.ts`): `RAMP_STEPS` (`50, 100, 200, 300, 400, 500, 600, 700, 800, 900`), fixed `RAMP_TARGET_LIGHTNESS` targets (0.97 → 0.23), `buildRamp(hex)` preserving base hue/chroma while mapping out-of-gamut steps through `oklchToHex`, readable-ink labels (`ink`, `inkContrast` via `readableInk`/`contrastRatio`), and `formatRampText` (`50: #RRGGBB` lines). Invalid hex throws; invalid storage is not involved (view-only tool).
+- **Modal ramp dialog** (`ShadeRampDialog.tsx`): native `<dialog>` with color chip + `Color N of M · #RRGGBB · 50–900 OKLCH scale` subtitle and lock badge, note that applying keeps locks and is undoable, 10-step grid (10 columns desktop, 5 ≤800px, 2 ≤480px), per-step colored Copy button showing step/hex/copy-check icon with readable ink, Apply/Current button under each step, and Copy full ramp / Close footer. Copy actions give inline check + `aria-live` status without closing or changing the palette.
+- **Apply semantics:** Apply is disabled for the step matching the current swatch color; applying another step replaces only that swatch via the normal `setColor` path (undo entry, durable history record, URL/storage sync), keeps existing lock state, closes the dialog, announces `Applied step N · #RRGGBB`, and returns focus to that swatch's ramp trigger. Copying, previewing, closing, Esc/cancel, and backdrop click never mutate palette/URL/storage/history/undo.
+- **Shortcut/dialog coordination:** modal dialog pauses global Space/Ctrl+Z shortcuts, suspends window-wide image paste/drop, and prevents dropped-file navigation. Color vision simulation remains view-only: ramps use original hex values for display, copy, and apply.
+- Covered by `ramps.test.ts` (step order/lightness targets, uniqueness, hue/chroma/gamut validity, neutral bases, label contrast ≥4.5:1, text formatting, invalid input) and `AppRamps.test.tsx` (dialog open/copy single/copy full/failure feedback, apply + lock preservation + undo/history/URL/storage + focus return, current-step disabled, color-vision originals, close/Esc/backdrop and shortcut pausing); verified in Chromium 320–1440px with 5- and 16-color palettes and dialog layouts at desktop/tablet/mobile.
 
 ### F-10 · Redo stack
 

@@ -9,6 +9,7 @@ import {
   Lock,
   LockOpen,
   Pipette,
+  SunMoon,
   Trash2,
 } from 'lucide-react'
 import { PALETTE_LIMITS } from '../config'
@@ -31,6 +32,7 @@ interface ColorSwatchProps {
   onColorCommit: (id: string, hex: string) => void
   onRemove: (id: string) => void
   onMove: (id: string, delta: -1 | 1) => void
+  onOpenRamp: (id: string, trigger: HTMLButtonElement | null) => void
   onNotify: (message: string) => void
 }
 
@@ -52,6 +54,7 @@ export function ColorSwatch({
   onColorCommit,
   onRemove,
   onMove,
+  onOpenRamp,
   onNotify,
 }: ColorSwatchProps) {
   // Simulation is view-only: the swatch background uses the simulated color
@@ -348,6 +351,18 @@ export function ColorSwatch({
             title="Open color picker"
           >
             <Pipette size={17} strokeWidth={2.1} aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            className="swatch-action swatch__ramp-trigger"
+            data-ramp-trigger={swatch.id}
+            onClick={(event) => onOpenRamp(swatch.id, event.currentTarget)}
+            aria-label={`Open shade and tint ramp for ${swatch.hex}`}
+            aria-haspopup="dialog"
+            title="Shade & tint ramp"
+          >
+            <SunMoon size={17} strokeWidth={2.1} aria-hidden="true" />
           </button>
 
           <button

@@ -15,6 +15,7 @@ interface PaletteProps {
   onColorCommit: (id: string, hex: string) => void
   onRemove: (id: string) => void
   onReorder: (fromIndex: number, toIndex: number) => void
+  onOpenRamp: (id: string, trigger: HTMLButtonElement | null) => void
   onNotify: (message: string) => void
 }
 
@@ -46,6 +47,7 @@ export function Palette({
   onColorCommit,
   onRemove,
   onReorder,
+  onOpenRamp,
   onNotify,
 }: PaletteProps) {
   const paletteRef = useRef<HTMLElement>(null)
@@ -253,6 +255,7 @@ export function Palette({
           onColorCommit={onColorCommit}
           onRemove={onRemove}
           onMove={moveSwatch}
+          onOpenRamp={onOpenRamp}
           onNotify={onNotify}
         />
       ))}
