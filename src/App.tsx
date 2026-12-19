@@ -86,6 +86,7 @@ function App() {
     previewColor,
     commitColorPreview,
     applyAdjustments,
+    reorderSwatches,
     paletteHistory,
     restoreHistory,
     deleteHistoryEntry,
@@ -232,6 +233,14 @@ function App() {
       removeColor(id)
     },
     [removeColor, resetAdjustments],
+  )
+
+  const handleReorderSwatches = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      resetAdjustments()
+      reorderSwatches(fromIndex, toIndex)
+    },
+    [reorderSwatches, resetAdjustments],
   )
 
   const handleToggleLock = useCallback(
@@ -645,6 +654,7 @@ function App() {
         onColorPreview={handleColorPreview}
         onColorCommit={handleColorCommit}
         onRemove={handleRemoveColor}
+        onReorder={handleReorderSwatches}
         onNotify={notify}
       />
 

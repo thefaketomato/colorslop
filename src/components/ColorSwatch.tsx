@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, KeyboardEvent } from 'react'
-import { Check, Copy, Lock, LockOpen, Pipette, Trash2 } from 'lucide-react'
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  GripVertical,
+  Lock,
+  LockOpen,
+  Pipette,
+  Trash2,
+} from 'lucide-react'
 import { PALETTE_LIMITS } from '../config'
 import { useTransientFlag } from '../hooks/useTransientFlag'
 import { normalizeHex, readableInk } from '../lib/color'
@@ -14,11 +24,13 @@ interface ColorSwatchProps {
   total: number
   canRemove: boolean
   visionMode: ColorVisionMode
+  isDragging: boolean
   onToggleLock: (id: string) => void
   onColorChange: (id: string, hex: string) => void
   onColorPreview: (id: string, hex: string, recordHistory: boolean) => void
   onColorCommit: (id: string, hex: string) => void
   onRemove: (id: string) => void
+  onMove: (id: string, delta: -1 | 1) => void
   onNotify: (message: string) => void
 }
 
@@ -33,11 +45,13 @@ export function ColorSwatch({
   total,
   canRemove,
   visionMode,
+  isDragging,
   onToggleLock,
   onColorChange,
   onColorPreview,
   onColorCommit,
   onRemove,
+  onMove,
   onNotify,
 }: ColorSwatchProps) {
   // Simulation is view-only: the swatch background uses the simulated color
@@ -179,15 +193,80 @@ export function ColorSwatch({
     '--ink': ink,
   }
   const errorId = `hex-error-${swatch.id}`
+  const canMoveLeft = index > 0
+  const canMoveRight = index < total - 1
+
+  const handleReorderKeyDown = (
+    event: KeyboardEvent<HTMLElement>,
+    allowPlainArrows: boolean,
+  ) => {
+    if (event.defaultPrevented) return
+    const target = event.target instanceof Element ? event.target : null
+    if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+    const isPlainArrow = allowPlainArrows && !event.altKey && !event.ctrlKey && !event.metaKey
+    const isAltArrow = event.altKey && !event.ctrlKey && !event.metaKey
+    if (!isPlainArrow && !isAltArrow) return
+
+    let delta: -1 | 1 | null = null
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') delta = -1
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') delta = 1
+    if (delta === null) return
+    if ((delta === -1 && !canMoveLeft) || (delta === 1 && !canMoveRight)) {
+      event.preventDefault()
+      return
+    }
+    event.preventDefault()
+    event.stopPropagation()
+    onMove(swatch.id, delta)
+  }
 
   return (
     <div
-      className={`swatch${swatch.locked ? ' swatch--locked' : ''}`}
+      className={`swatch${swatch.locked ? ' swatch--locked' : ''}${isDragging ? ' is-dragging' : ''}`}
       style={style}
       role="group"
       aria-label={`Color ${index + 1} of ${total}: ${swatch.hex}${swatch.locked ? ', locked' : ''}`}
+      data-swatch-id={swatch.id}
       data-vision={visionMode === 'off' ? undefined : visionMode}
+      onKeyDown={(event) => handleReorderKeyDown(event, false)}
     >
+      <div className="swatch__reorder">
+        <button
+          type="button"
+          className="swatch__drag-handle"
+          aria-label={`Drag to reorder color ${swatch.hex}`}
+          aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+          title="Drag to reorder · Arrow keys move"
+          onKeyDown={(event) => {
+            event.stopPropagation()
+            handleReorderKeyDown(event, true)
+          }}
+        >
+          <GripVertical size={16} strokeWidth={2.2} aria-hidden="true" />
+        </button>
+        <div className="swatch__move-controls">
+          <button
+            type="button"
+            className="swatch__move-button"
+            onClick={() => onMove(swatch.id, -1)}
+            disabled={!canMoveLeft}
+            aria-label={`Move color ${swatch.hex} left`}
+            title="Move left"
+          >
+            <ChevronLeft size={15} strokeWidth={2.4} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="swatch__move-button"
+            onClick={() => onMove(swatch.id, 1)}
+            disabled={!canMoveRight}
+            aria-label={`Move color ${swatch.hex} right`}
+            title="Move right"
+          >
+            <ChevronRight size={15} strokeWidth={2.4} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
       <div className="swatch__inner">
         {isEditing ? (
           <form className="hex-editor" onSubmit={handleSubmit} noValidate>

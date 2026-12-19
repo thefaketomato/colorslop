@@ -570,11 +570,14 @@
 /* -------------------------------------------------------------------------- */
 
 .palette {
+  position: relative;
   display: flex;
+  gap: 6px;
   width: 100%;
   min-width: 0;
   min-height: 0;
   margin: 0;
+  padding: 6px;
 }
 
 .palette--columns {
@@ -616,25 +619,49 @@
 .swatch {
   position: relative;
   overflow: hidden;
+  border-radius: 14px;
   background-color: var(--swatch);
   color: var(--ink);
+  cursor: grab;
   transition:
     background-color 150ms ease,
-    color 110ms linear;
+    color 110ms linear,
+    opacity 160ms ease,
+    transform 180ms var(--ease-out);
   animation: swatch-in 260ms ease both;
+}
+
+.swatch.is-dragging {
+  z-index: 3;
+  opacity: 0.58;
+  cursor: grabbing;
+  transform: scale(0.985);
 }
 
 .palette--columns .swatch {
   flex: 1 1 0;
   min-width: 0;
-  height: 100%;
+  height: auto;
   container-type: inline-size;
 }
 
 .palette--stacked .swatch {
-  flex: 1 0 68px;
+  display: flex;
+  flex: 1 0 80px;
+  align-items: center;
   width: 100%;
-  min-height: 68px;
+  min-height: 80px;
+}
+
+.palette__drop-indicator {
+  position: absolute;
+  z-index: 5;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow:
+    0 0 0 2px rgba(11, 11, 14, 0.35),
+    0 2px 10px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
 }
 
 @keyframes swatch-in {
@@ -649,6 +676,75 @@
 .swatch__inner {
   position: relative;
   width: 100%;
+}
+
+.swatch__reorder {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.swatch__move-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.swatch__drag-handle,
+.swatch__move-button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.8;
+  transition:
+    background-color 140ms ease,
+    opacity 140ms ease;
+}
+
+.swatch__drag-handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.swatch__drag-handle:active {
+  cursor: grabbing;
+}
+
+.swatch__drag-handle:hover,
+.swatch__move-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+  opacity: 1;
+}
+
+.swatch__drag-handle:focus-visible,
+.swatch__move-button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+  opacity: 1;
+}
+
+.swatch__move-button:disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
 }
 
 .palette--columns .swatch__inner {
@@ -868,6 +964,19 @@
     padding-inline: 2px;
   }
 
+  .swatch__reorder {
+    right: 4px;
+    bottom: 6px;
+    left: 4px;
+    flex-direction: column;
+    width: fit-content;
+    margin-inline: auto;
+  }
+
+  .swatch__move-controls {
+    flex-direction: column;
+  }
+
   .swatch__hex {
     padding: 5px 2px;
     border-radius: 8px;
@@ -914,15 +1023,30 @@
 
 .palette--stacked .swatch__inner {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px clamp(12px, 3.5vw, 32px);
+  padding: 12px clamp(12px, 3.5vw, 32px) 12px 42px;
+}
+
+.palette--stacked .swatch__reorder {
+  top: 50%;
+  bottom: auto;
+  left: 8px;
+  flex-direction: column;
+  gap: 1px;
+  transform: translateY(-50%);
+}
+
+.palette--stacked .swatch__move-controls {
+  flex-direction: column;
+  gap: 1px;
 }
 
 .palette--stacked .swatch__hex {
-  margin-left: -10px;
+  margin-left: -6px;
   padding: 7px 10px;
   font-size: 1.12rem;
 }
@@ -3520,12 +3644,12 @@
   }
 
   .palette--stacked .swatch__inner {
-    gap: 8px;
-    padding-inline: 12px;
+    gap: 6px;
+    padding: 12px 12px 12px 42px;
   }
 
   .palette--stacked .swatch__hex {
-    margin-left: -6px;
+    margin-left: -4px;
     padding: 6px 6px;
     font-size: 1rem;
   }
@@ -3540,7 +3664,7 @@
   }
 
   .palette--stacked .swatch {
-    flex-basis: 64px;
+    flex-basis: 80px;
   }
 
   .btn--generate svg {

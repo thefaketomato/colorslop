@@ -506,6 +506,65 @@ describe('paletteReducer applyExtraction', () => {
   })
 })
 
+describe('paletteReducer reorder', () => {
+  it('moves swatches while preserving IDs, hex, locks, and settings with one undo snapshot', () => {
+    let state = stateFrom(fixedSwatches(PALETTE, [false, true, false, true, false]), TRIADIC)
+    const ids = state.swatches.map((swatch) => swatch.id)
+    const locked = [state.swatches[1], state.swatches[3]]
+
+    state = paletteReducer(state, { type: 'reorder', fromIndex: 0, toIndex: 3 })
+    expect(state.swatches.map((swatch) => swatch.hex)).toEqual([
+      '#00FF00',
+      '#0000FF',
+      '#FFFF00',
+      '#FF0000',
+      '#FF00FF',
+    ])
+    expect(state.swatches.map((swatch) => swatch.id)).toEqual([
+      ids[1],
+      ids[2],
+      ids[3],
+      ids[0],
+      ids[4],
+    ])
+    expect(state.swatches[0]).toBe(locked[0])
+    expect(state.swatches[2]).toBe(locked[1])
+    expect(state.swatches.map((swatch) => swatch.locked)).toEqual([true, false, true, false, false])
+    expect(state.settings).toEqual(TRIADIC)
+    expect(state.history).toHaveLength(1)
+    expect(state.history[0].swatches.map((swatch) => swatch.hex)).toEqual(PALETTE)
+
+    const undone = paletteReducer(state, { type: 'undo' })
+    expect(undone.swatches.map((swatch) => swatch.hex)).toEqual(PALETTE)
+    expect(undone.swatches.map((swatch) => swatch.id)).toEqual(ids)
+    expect(undone.swatches.map((swatch) => swatch.locked)).toEqual([
+      false,
+      true,
+      false,
+      true,
+      false,
+    ])
+  })
+
+  it('moves backwards and ignores invalid or no-op reorders', () => {
+    const state = stateFrom(fixedSwatches(PALETTE))
+    const moved = paletteReducer(state, { type: 'reorder', fromIndex: 4, toIndex: 1 })
+    expect(moved.swatches.map((swatch) => swatch.hex)).toEqual([
+      '#FF0000',
+      '#FF00FF',
+      '#00FF00',
+      '#0000FF',
+      '#FFFF00',
+    ])
+    expect(moved.history).toHaveLength(1)
+
+    expect(paletteReducer(state, { type: 'reorder', fromIndex: 1, toIndex: 1 })).toBe(state)
+    expect(paletteReducer(state, { type: 'reorder', fromIndex: -1, toIndex: 1 })).toBe(state)
+    expect(paletteReducer(state, { type: 'reorder', fromIndex: 0, toIndex: 5 })).toBe(state)
+    expect(paletteReducer(state, { type: 'reorder', fromIndex: 0.5, toIndex: 1 })).toBe(state)
+  })
+})
+
 describe('paletteReducer applyAdjustments', () => {
   const ORIGINAL = ['#111111', '#222222', '#333333', '#444444', '#555555']
   const LOCKS = [false, true, false, true, false]

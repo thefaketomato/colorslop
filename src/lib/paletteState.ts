@@ -122,6 +122,7 @@ export type PaletteAction =
   | { type: 'toggleLock'; id: string }
   | { type: 'addColor'; hex: string }
   | { type: 'removeColor'; id: string }
+  | { type: 'reorder'; fromIndex: number; toIndex: number }
   | { type: 'undo' }
 
 function cloneSwatches(swatches: Swatch[]): Swatch[] {
@@ -388,6 +389,28 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
         swatches: state.swatches.filter((swatch) => swatch.id !== action.id),
         history: withSnapshot(state),
       }
+    }
+
+    case 'reorder': {
+      const { fromIndex, toIndex } = action
+      const count = state.swatches.length
+      if (
+        !Number.isInteger(fromIndex) ||
+        !Number.isInteger(toIndex) ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= count ||
+        toIndex >= count ||
+        fromIndex === toIndex
+      ) {
+        return state
+      }
+
+      const swatches = [...state.swatches]
+      const [moved] = swatches.splice(fromIndex, 1)
+      if (!moved) return state
+      swatches.splice(toIndex, 0, moved)
+      return { ...state, swatches, history: withSnapshot(state) }
     }
 
     case 'undo': {

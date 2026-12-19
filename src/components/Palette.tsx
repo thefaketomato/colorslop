@@ -1,3 +1,5 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { ColorVisionMode } from '../lib/colorVision'
 import type { Swatch } from '../lib/paletteState'
 import { ColorSwatch } from './ColorSwatch'
@@ -12,8 +14,26 @@ interface PaletteProps {
   onColorPreview: (id: string, hex: string, recordHistory: boolean) => void
   onColorCommit: (id: string, hex: string) => void
   onRemove: (id: string) => void
+  onReorder: (fromIndex: number, toIndex: number) => void
   onNotify: (message: string) => void
 }
+
+interface DragSession {
+  pointerId: number
+  swatchId: string
+  fromIndex: number
+  targetIndex: number
+}
+
+interface DropIndicator {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+const SWATCH_SELECTOR = '.swatch[data-swatch-id]'
+const PALETTE_GAP = 6
 
 export function Palette({
   swatches,
@@ -25,12 +45,198 @@ export function Palette({
   onColorPreview,
   onColorCommit,
   onRemove,
+  onReorder,
   onNotify,
 }: PaletteProps) {
+  const paletteRef = useRef<HTMLElement>(null)
+  const sessionRef = useRef<DragSession | null>(null)
+  const cleanupRef = useRef<(() => void) | null>(null)
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null)
+
+  useEffect(
+    () => () => {
+      cleanupRef.current?.()
+    },
+    [],
+  )
+
+  const finishDrag = useCallback(() => {
+    sessionRef.current = null
+    setDraggingId(null)
+    setDropIndicator(null)
+  }, [])
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+    if (sessionRef.current) return
+    if (event.button !== 0) return
+    const target = event.target instanceof Element ? event.target : null
+    if (!target) return
+    const swatchEl = target.closest<HTMLElement>(SWATCH_SELECTOR)
+    if (!swatchEl || !paletteRef.current?.contains(swatchEl)) return
+    const swatchId = swatchEl.dataset.swatchId
+    if (!swatchId) return
+    const fromIndex = swatches.findIndex((swatch) => swatch.id === swatchId)
+    if (fromIndex < 0) return
+
+    const onHandle = target.closest('.swatch__drag-handle') !== null
+    if (!onHandle) {
+      // Touch drags start from the dedicated handle so stacked palettes can
+      // still be scrolled by touching a row.
+      if (event.pointerType === 'touch') return
+      if (
+        target.closest(
+          'button, a, input, textarea, select, form, [contenteditable="true"]',
+        )
+      ) {
+        return
+      }
+    }
+
+    event.preventDefault()
+    const pointerId = event.pointerId
+    const palette = paletteRef.current
+    try {
+      palette?.setPointerCapture?.(pointerId)
+    } catch {
+      // Pointer capture is an enhancement; window listeners still work.
+    }
+
+    const session: DragSession = {
+      pointerId,
+      swatchId,
+      fromIndex,
+      targetIndex: fromIndex,
+    }
+    sessionRef.current = session
+    setDraggingId(swatchId)
+    setDropIndicator(null)
+
+    const update = (moveEvent: PointerEvent) => {
+      const active = sessionRef.current
+      if (!active || moveEvent.pointerId !== active.pointerId) return
+      const paletteNode = paletteRef.current
+      if (!paletteNode) return
+
+      if (stacked) {
+        const paletteRect = paletteNode.getBoundingClientRect()
+        if (moveEvent.clientY < paletteRect.top + 40) {
+          paletteNode.scrollTop = Math.max(0, paletteNode.scrollTop - 14)
+        } else if (moveEvent.clientY > paletteRect.bottom - 40) {
+          paletteNode.scrollTop += 14
+        }
+      }
+
+      const elements = Array.from(
+        paletteNode.querySelectorAll<HTMLElement>(SWATCH_SELECTOR),
+      )
+      if (elements.length === 0) return
+
+      const pointer = stacked ? moveEvent.clientY : moveEvent.clientX
+      let passed = 0
+      for (let index = 0; index < elements.length; index += 1) {
+        if (index === active.fromIndex) continue
+        const rect = elements[index].getBoundingClientRect()
+        const center = stacked
+          ? rect.top + rect.height / 2
+          : rect.left + rect.width / 2
+        if (pointer > center) passed += 1
+      }
+      const targetIndex = Math.min(elements.length - 1, Math.max(0, passed))
+      active.targetIndex = targetIndex
+      if (targetIndex === active.fromIndex) {
+        setDropIndicator(null)
+        return
+      }
+
+      // Convert the target index into an insertion gap in the current DOM
+      // order, then position the visual indicator in that gap.
+      const gap = targetIndex > active.fromIndex ? targetIndex + 1 : targetIndex
+      const paletteRect = paletteNode.getBoundingClientRect()
+      const rects = elements.map((element) => element.getBoundingClientRect())
+      const reference = rects[0]
+      if (stacked) {
+        let y: number
+        if (gap === 0) y = rects[0].top - PALETTE_GAP / 2
+        else if (gap === rects.length) y = rects[rects.length - 1].bottom + PALETTE_GAP / 2
+        else y = (rects[gap - 1].bottom + rects[gap].top) / 2
+        setDropIndicator({
+          left: Math.round(reference.left - paletteRect.left + 12),
+          top: Math.round(y - paletteRect.top + paletteNode.scrollTop - 2),
+          width: Math.round(reference.width - 24),
+          height: 4,
+        })
+      } else {
+        let x: number
+        if (gap === 0) x = rects[0].left - PALETTE_GAP / 2
+        else if (gap === rects.length) x = rects[rects.length - 1].right + PALETTE_GAP / 2
+        else x = (rects[gap - 1].right + rects[gap].left) / 2
+        setDropIndicator({
+          left: Math.round(x - paletteRect.left - 2),
+          top: Math.round(reference.top - paletteRect.top + 12),
+          width: 4,
+          height: Math.round(reference.height - 24),
+        })
+      }
+    }
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', update)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+      window.removeEventListener('keydown', cancelKey, true)
+      cleanupRef.current = null
+      try {
+        palette?.releasePointerCapture?.(pointerId)
+      } catch {
+        // Capture may already have been released.
+      }
+    }
+
+    const end = (endEvent: PointerEvent) => {
+      if (endEvent.pointerId !== sessionRef.current?.pointerId) return
+      const active = sessionRef.current
+      cleanup()
+      finishDrag()
+      if (
+        endEvent.type === 'pointerup' &&
+        active &&
+        active.targetIndex !== active.fromIndex
+      ) {
+        onReorder(active.fromIndex, active.targetIndex)
+      }
+    }
+
+    const cancelKey = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.key !== 'Escape') return
+      keyEvent.preventDefault()
+      keyEvent.stopPropagation()
+      cleanup()
+      finishDrag()
+    }
+
+    cleanupRef.current = cleanup
+    window.addEventListener('pointermove', update)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+    window.addEventListener('keydown', cancelKey, true)
+  }
+
+  const moveSwatch = (id: string, delta: -1 | 1) => {
+    const index = swatches.findIndex((swatch) => swatch.id === id)
+    if (index < 0) return
+    const target = index + delta
+    if (target < 0 || target >= swatches.length) return
+    onReorder(index, target)
+  }
+
   return (
     <main
+      ref={paletteRef}
       className={`palette ${stacked ? 'palette--stacked' : 'palette--columns'}`}
       aria-label="Color palette"
+      onPointerDown={handlePointerDown}
+      onDragStart={(event) => event.preventDefault()}
     >
       {swatches.map((swatch, index) => (
         <ColorSwatch
@@ -40,14 +246,28 @@ export function Palette({
           total={swatches.length}
           canRemove={canRemove}
           visionMode={visionMode}
+          isDragging={draggingId === swatch.id}
           onToggleLock={onToggleLock}
           onColorChange={onColorChange}
           onColorPreview={onColorPreview}
           onColorCommit={onColorCommit}
           onRemove={onRemove}
+          onMove={moveSwatch}
           onNotify={onNotify}
         />
       ))}
+      {dropIndicator && (
+        <div
+          className="palette__drop-indicator"
+          style={{
+            left: dropIndicator.left,
+            top: dropIndicator.top,
+            width: dropIndicator.width,
+            height: dropIndicator.height,
+          }}
+          aria-hidden="true"
+        />
+      )}
     </main>
   )
 }

@@ -275,6 +275,37 @@ export function usePalette() {
     [recordHistory],
   )
 
+  /** Moves one swatch to a new index, preserving IDs/locks; undoable and recorded. */
+  const reorderSwatches = useCallback(
+    (fromIndex: number, toIndex: number): boolean => {
+      const latest = latestRef.current
+      const count = latest.swatches.length
+      if (
+        !Number.isInteger(fromIndex) ||
+        !Number.isInteger(toIndex) ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= count ||
+        toIndex >= count ||
+        fromIndex === toIndex
+      ) {
+        return false
+      }
+
+      const next = [...latest.swatches]
+      const [moved] = next.splice(fromIndex, 1)
+      if (!moved) return false
+      next.splice(toIndex, 0, moved)
+      dispatch({ type: 'reorder', fromIndex, toIndex })
+      recordHistory(
+        next.map((swatch) => swatch.hex),
+        latest.settings,
+      )
+      return true
+    },
+    [recordHistory],
+  )
+
   /**
    * Restores a durable history entry as an undoable palette change. Restoring
    * itself does not add a new history entry; locks reset to unlocked.
@@ -325,6 +356,7 @@ export function usePalette() {
     previewColor,
     commitColorPreview,
     applyAdjustments,
+    reorderSwatches,
     restoreHistory,
     deleteHistoryEntry,
     clearHistory,
