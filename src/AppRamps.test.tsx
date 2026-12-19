@@ -194,9 +194,11 @@ describe('shade and tint ramps', () => {
     const writeText = stubClipboard(async () => undefined)
     renderWithPalette()
     await user.click(screen.getByRole('button', { name: /^Color vision: / }))
-    const picker = screen.getByRole('dialog', { name: 'Color vision simulation' })
+    const visionPanel = screen.getByRole('complementary', {
+      name: 'Color vision simulation',
+    })
     await user.click(
-      within(picker).getByRole('radio', { name: /^Deuteranopia/ }),
+      within(visionPanel).getByRole('radio', { name: /^Deuteranopia/ }),
     )
 
     await user.click(getRampTrigger('#FF0000'))
@@ -217,6 +219,9 @@ describe('shade and tint ramps', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Close' }))
     expect(getRampTrigger('#FF0000')).toHaveFocus()
     expect(screen.getByRole('button', { name: 'Color vision: Deuteranopia' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('complementary', { name: 'Color vision simulation' }),
+    ).toBeInTheDocument()
   })
 
   it('applies a ramp color to the selected swatch only, preserving locks with undo, history, URL, and storage sync', async () => {

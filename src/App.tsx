@@ -7,7 +7,9 @@ import type {
 import {
   ChartNoAxesColumn,
   Check,
+  ChevronDown,
   Dices,
+  Eye,
   History as HistoryIcon,
   ImagePlus,
   Link as LinkIcon,
@@ -17,7 +19,10 @@ import {
   Undo2,
 } from 'lucide-react'
 import { ColorVisionBanner } from './components/ColorVisionBanner'
-import { ColorVisionPicker } from './components/ColorVisionPicker'
+import {
+  COLOR_VISION_SIDEBAR_ID,
+  ColorVisionPanel,
+} from './components/ColorVisionPanel'
 import { ExtractImageDialog } from './components/ExtractImageDialog'
 import { Palette } from './components/Palette'
 import {
@@ -48,7 +53,7 @@ import {
   type AdjustmentOffsets,
 } from './lib/adjustments'
 import { copyText } from './lib/clipboard'
-import type { ColorVisionMode } from './lib/colorVision'
+import { COLOR_VISION_OPTIONS, type ColorVisionMode } from './lib/colorVision'
 import type { FavoritePalette } from './lib/favorites'
 import { HARMONY_OPTIONS, MOOD_OPTIONS, type HarmonyMode, type MoodMode } from './lib/harmonies'
 import type { PaletteHistoryRecord } from './lib/paletteHistory'
@@ -72,8 +77,8 @@ interface ExtractRequest {
   file: File | null
 }
 
-type OpenPickerKind = PickerKind | 'vision'
-type SidebarKind = 'insights' | 'adjustments' | 'history' | 'favorites'
+type OpenPickerKind = PickerKind
+type SidebarKind = 'insights' | 'adjustments' | 'history' | 'favorites' | 'vision'
 
 const TOAST_DURATION = 2400
 
@@ -119,10 +124,14 @@ function App() {
   const adjustmentsOpen = openSidebar === 'adjustments'
   const historyOpen = openSidebar === 'history'
   const favoritesOpen = openSidebar === 'favorites'
+  const visionOpen = openSidebar === 'vision'
   const [adjustmentOffsets, setAdjustmentOffsets] = useState<AdjustmentOffsets>(ZERO_ADJUSTMENTS)
   // View-only color vision simulation; intentionally UI state only (not
   // persisted, shared, or part of palette undo history).
   const [visionMode, setVisionMode] = useState<ColorVisionMode>('off')
+  const visionOption =
+    COLOR_VISION_OPTIONS.find((option) => option.id === visionMode) ??
+    COLOR_VISION_OPTIONS[0]
   const sidebarWidth = computeSidebarWidth(viewportWidth)
   const stageWidth = computeStageWidth(viewportWidth, openSidebar !== null)
   const hasAdjustmentDraft =
@@ -167,6 +176,7 @@ function App() {
   const adjustmentsTriggerRef = useRef<HTMLButtonElement>(null)
   const historyTriggerRef = useRef<HTMLButtonElement>(null)
   const favoritesTriggerRef = useRef<HTMLButtonElement>(null)
+  const visionTriggerRef = useRef<HTMLButtonElement>(null)
   const wasExtractOpenRef = useRef(false)
 
   const appStyle = { '--sidebar-width': `${sidebarWidth}px` } as CSSProperties
@@ -239,6 +249,15 @@ function App() {
     resetAdjustments()
     sidebarGenerateOnSpaceRef.current = 'favorites'
     setOpenSidebar((current) => (current === 'favorites' ? null : current))
+  }, [resetAdjustments])
+  const toggleVision = useCallback(() => {
+    resetAdjustments()
+    setOpenSidebar((current) => (current === 'vision' ? null : 'vision'))
+  }, [resetAdjustments])
+  const closeVision = useCallback(() => {
+    resetAdjustments()
+    sidebarGenerateOnSpaceRef.current = 'vision'
+    setOpenSidebar((current) => (current === 'vision' ? null : current))
   }, [resetAdjustments])
 
   const handleAdjustmentChange = useCallback((next: AdjustmentOffsets) => {
@@ -611,15 +630,34 @@ function App() {
     />
   )
 
-  const visionPicker = (
-    <ColorVisionPicker
-      value={visionMode}
-      isOpen={activePicker === 'vision'}
-      onToggle={() => togglePicker('vision')}
-      onClose={closePicker}
-      onSelect={handleVisionSelect}
-      onSpaceGenerate={handleGenerate}
-    />
+  const visionTrigger = (
+    <div className="style-picker vision-picker style-picker--vision">
+      <button
+        ref={visionTriggerRef}
+        type="button"
+        className="btn style-picker__trigger vision-picker__trigger vision-trigger"
+        aria-label={`Color vision: ${visionOption.label}`}
+        title={`Color vision simulation: ${visionOption.label}`}
+        aria-expanded={visionOpen}
+        aria-controls={visionOpen ? COLOR_VISION_SIDEBAR_ID : undefined}
+        data-active={visionMode !== 'off'}
+        {...bindSidebarTrigger('vision', toggleVision)}
+      >
+        <Eye size={17} strokeWidth={2.1} aria-hidden="true" className="style-picker__icon" />
+        <span className="style-picker__category" aria-hidden="true">
+          Vision
+        </span>
+        <span className="style-picker__value" aria-hidden="true">
+          {visionOption.shortLabel}
+        </span>
+        <ChevronDown
+          size={14}
+          strokeWidth={2.3}
+          aria-hidden="true"
+          className="style-picker__chevron"
+        />
+      </button>
+    </div>
   )
 
   const adjustmentsButton = (
@@ -762,7 +800,7 @@ function App() {
 
   return (
     <div
-      className={`app ${stacked ? 'app--stacked' : 'app--columns'}${insightsOpen ? ' app--insights-open' : ''}${adjustmentsOpen ? ' app--adjustments-open' : ''}${historyOpen ? ' app--history-open' : ''}${favoritesOpen ? ' app--favorites-open' : ''}`}
+      className={`app ${stacked ? 'app--stacked' : 'app--columns'}${insightsOpen ? ' app--insights-open' : ''}${adjustmentsOpen ? ' app--adjustments-open' : ''}${historyOpen ? ' app--history-open' : ''}${favoritesOpen ? ' app--favorites-open' : ''}${visionOpen ? ' app--vision-open' : ''}`}
       data-count={swatches.length}
       style={appStyle}
       onClickCapture={handleClickCapture}
@@ -799,7 +837,7 @@ function App() {
             <div className="picker-row">
               {harmonyPicker}
               {moodPicker}
-              {visionPicker}
+              {visionTrigger}
             </div>
           </>
         ) : (
@@ -811,7 +849,7 @@ function App() {
             <span className="toolbar__divider" aria-hidden="true" />
             {addButton}
             {extractButton}
-            {visionPicker}
+            {visionTrigger}
             {favoritesButton}
             {historyButton}
             {adjustmentsButton}
@@ -892,6 +930,15 @@ function App() {
           onClose={closeFavorites}
           onNotify={notify}
           triggerRef={favoritesTriggerRef}
+        />
+      )}
+
+      {visionOpen && (
+        <ColorVisionPanel
+          mode={visionMode}
+          onSelect={handleVisionSelect}
+          onClose={closeVision}
+          triggerRef={visionTriggerRef}
         />
       )}
 

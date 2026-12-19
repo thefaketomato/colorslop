@@ -66,6 +66,16 @@ describe('Space after closing a right sidebar', () => {
         )
       },
     },
+    {
+      name: 'color vision close button',
+      triggerLabel: 'Color vision: Off',
+      panelLabel: 'Color vision simulation',
+      close: async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.click(
+          screen.getByRole('button', { name: 'Close color vision simulation' }),
+        )
+      },
+    },
   ])(
     'generates new colors instead of reopening the panel after $name',
     async ({ triggerLabel, panelLabel, close }) => {

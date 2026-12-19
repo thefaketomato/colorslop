@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { COLOR_VISION_SIDEBAR_ID } from './components/ColorVisionPanel'
 import { STORAGE_KEY } from './config'
 import { readableInk } from './lib/color'
 import {
@@ -9,6 +10,7 @@ import {
   simulateColorVision,
   type ColorVisionMode,
 } from './lib/colorVision'
+import { computeSidebarWidth } from './lib/layout'
 
 const BASE_PALETTE = ['#FF0000', '#00FF00', '#0000FF', '#FFFF00', '#FF00FF']
 
@@ -50,6 +52,10 @@ function getVisionTrigger(): HTMLElement {
   return screen.getByRole('button', { name: /^Color vision: / })
 }
 
+function getVisionPanel(): HTMLElement {
+  return screen.getByRole('complementary', { name: 'Color vision simulation' })
+}
+
 function getBanner(): HTMLElement {
   return screen.getByRole('region', { name: 'Color vision simulation active' })
 }
@@ -57,11 +63,6 @@ function getBanner(): HTMLElement {
 function setViewportWidth(width: number): void {
   Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width })
   fireEvent(window, new Event('resize'))
-}
-
-async function openVisionPicker(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
-  await user.click(getVisionTrigger())
-  return screen.getByRole('dialog', { name: 'Color vision simulation' })
 }
 
 beforeEach(() => {
@@ -75,26 +76,40 @@ afterEach(() => {
 })
 
 describe('color vision simulation', () => {
-  it('opens an accessible mode picker, simulates all swatches, and keeps original values and state', async () => {
+  it('opens as a right sidebar, simulates all swatches, and keeps original values and state', async () => {
     const user = userEvent.setup()
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     const colors = renderWithPalette(3)
     const storageBefore = window.localStorage.getItem(STORAGE_KEY)
     const searchBefore = window.location.search
+    const app = document.querySelector('.app') as HTMLElement
 
-    expect(getVisionTrigger()).toHaveAttribute('aria-label', 'Color vision: Off')
-    expect(getVisionTrigger()).toHaveAttribute('aria-haspopup', 'dialog')
-    expect(getVisionTrigger()).toHaveAttribute('aria-expanded', 'false')
+    const trigger = getVisionTrigger()
+    expect(trigger).toHaveAttribute('aria-label', 'Color vision: Off')
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(trigger).not.toHaveAttribute('aria-controls')
+    expect(trigger).toHaveAttribute('data-active', 'false')
     expect(screen.queryByRole('region', { name: 'Color vision simulation active' })).toBeNull()
+    expect(app.style.getPropertyValue('--sidebar-width')).toBe(`${computeSidebarWidth(1024)}px`)
 
-    const dialog = await openVisionPicker(user)
-    expect(getVisionTrigger()).toHaveAttribute('aria-expanded', 'true')
-    expect(getVisionTrigger()).toHaveAttribute('aria-controls', dialog.id)
-    expect(within(dialog).getByRole('heading', { name: 'Color vision simulation' })).toBeInTheDocument()
-    expect(within(dialog).getByText(new RegExp(COLOR_VISION_APPROXIMATION_NOTE))).toBeInTheDocument()
+    await user.click(trigger)
+    const panel = getVisionPanel()
+    expect(panel.tagName).toBe('ASIDE')
+    expect(panel.id).toBe(COLOR_VISION_SIDEBAR_ID)
+    expect(panel).toHaveClass('insights-sidebar', 'vision-sidebar')
+    expect(panel.parentElement).toBe(app)
+    expect(panel.previousElementSibling).toBe(document.querySelector('.stage'))
+    expect(panel).toHaveFocus()
+    expect(app).toHaveClass('app--vision-open')
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(trigger).toHaveAttribute('aria-controls', COLOR_VISION_SIDEBAR_ID)
+    expect(within(panel).getByRole('heading', { name: 'Color vision simulation' })).toBeInTheDocument()
+    expect(within(panel).getByText(new RegExp(COLOR_VISION_APPROXIMATION_NOTE))).toBeInTheDocument()
+    expect(within(panel).getByText(/Reloading resets simulation to Off/)).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'Exit simulation' })).toBeDisabled()
 
-    const group = within(dialog).getByRole('radiogroup', { name: 'Color vision simulation' })
+    const group = within(panel).getByRole('radiogroup', { name: 'Color vision simulation' })
     const radios = within(group).getAllByRole('radio')
     expect(radios).toHaveLength(5)
     expect(radios.map((radio) => radio.textContent)).toEqual([
@@ -108,7 +123,6 @@ describe('color vision simulation', () => {
       'aria-checked',
       'true',
     )
-    expect(within(group).getByRole('radio', { name: /^Off/ })).toHaveFocus()
 
     const modes: Array<[ColorVisionMode, string]> = [
       ['protanopia', 'Protanopia'],
@@ -118,17 +132,18 @@ describe('color vision simulation', () => {
     ]
 
     for (const [mode, label] of modes) {
-      if (!screen.queryByRole('dialog', { name: 'Color vision simulation' })) {
-        await user.click(getVisionTrigger())
-      }
-      const picker = screen.getByRole('dialog', { name: 'Color vision simulation' })
-      await user.click(within(picker).getByRole('radio', { name: new RegExp(`^${label}`) }))
+      await user.click(within(panel).getByRole('radio', { name: new RegExp(`^${label}`) }))
 
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-      expect(getVisionTrigger()).toHaveFocus()
+      expect(getVisionPanel()).toBeInTheDocument()
       expect(getVisionTrigger()).toHaveAttribute('aria-label', `Color vision: ${label}`)
-      expect(getVisionTrigger()).toHaveAttribute('aria-expanded', 'false')
+      expect(getVisionTrigger()).toHaveAttribute('aria-expanded', 'true')
       expect(getVisionTrigger()).toHaveAttribute('data-active', 'true')
+      expect(within(panel).getByRole('radio', { name: new RegExp(`^${label}`) })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      )
+      expect(within(panel).getByRole('button', { name: 'Exit simulation' })).toBeEnabled()
+      expect(within(panel).getByText(`Simulating ${label.toLowerCase()}`)).toBeInTheDocument()
 
       const banner = getBanner()
       expect(
@@ -171,83 +186,108 @@ describe('color vision simulation', () => {
     await user.click(screen.getByRole('button', { name: 'Copy #FF0000' }))
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('#FF0000'))
 
-    // Quick exit restores the original colors immediately.
-    await user.click(screen.getByRole('button', { name: 'Exit color vision simulation' }))
+    // The panel's exit action turns simulation off while keeping the panel open.
+    await user.click(within(panel).getByRole('button', { name: 'Exit simulation' }))
     expect(screen.queryByRole('region', { name: 'Color vision simulation active' })).toBeNull()
+    expect(getVisionPanel()).toBeInTheDocument()
     expect(getVisionTrigger()).toHaveAttribute('aria-label', 'Color vision: Off')
     expect(getVisionTrigger()).toHaveAttribute('data-active', 'false')
+    expect(within(panel).getByRole('radio', { name: /^Off/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    expect(within(panel).getByRole('button', { name: 'Exit simulation' })).toBeDisabled()
+    expect(getSwatchStyles()).toEqual(
+      colors.map((hex) => ({ swatch: hex, ink: readableInk(hex), hex })),
+    )
+
+    // Re-enable a mode, then use the banner's quick exit.
+    await user.click(within(panel).getByRole('radio', { name: /^Protanopia/ }))
+    expect(getBanner()).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Exit color vision simulation' }))
+    expect(screen.queryByRole('region', { name: 'Color vision simulation active' })).toBeNull()
+    expect(getVisionPanel()).toBeInTheDocument()
+    expect(getVisionTrigger()).toHaveAttribute('aria-label', 'Color vision: Off')
     expect(getSwatchStyles()).toEqual(
       colors.map((hex) => ({ swatch: hex, ink: readableInk(hex), hex })),
     )
     expect(window.localStorage.getItem(STORAGE_KEY)).toBe(storageBefore)
     expect(window.location.search).toBe(searchBefore)
     expect(screen.getByRole('button', { name: 'Undo last change' })).toBeDisabled()
+
+    await user.click(within(panel).getByRole('button', { name: 'Close color vision simulation' }))
+    expect(screen.queryByRole('complementary')).toBeNull()
+    expect(getVisionTrigger()).toHaveFocus()
   })
 
-  it('does not add undo entries or close the insights sidebar when switching modes', async () => {
+  it('shares the single right-sidebar slot, stays live via palette shortcuts, and keeps insights on original colors', async () => {
     const user = userEvent.setup()
     vi.spyOn(Math, 'random').mockImplementation(seededRandom(31))
     const original = renderWithPalette(3)
+    const app = document.querySelector('.app') as HTMLElement
 
     await user.click(screen.getByRole('button', { name: 'Palette insights' }))
-    const sidebar = screen.getByRole('complementary', { name: 'Palette insights' })
+    expect(screen.getByRole('complementary', { name: 'Palette insights' })).toBeInTheDocument()
 
-    await openVisionPicker(user)
-    await user.click(
-      within(screen.getByRole('dialog', { name: 'Color vision simulation' })).getByRole(
-        'radio',
-        { name: /^Deuteranopia/ },
-      ),
-    )
+    // Opening color vision replaces the insights panel in the single sidebar slot.
+    await user.click(getVisionTrigger())
+    expect(screen.queryByRole('complementary', { name: 'Palette insights' })).toBeNull()
+    const panel = getVisionPanel()
+    expect(app).toHaveClass('app--vision-open')
+    expect(app).not.toHaveClass('app--insights-open')
+    expect(panel).toHaveFocus()
+
+    await user.click(within(panel).getByRole('radio', { name: /^Deuteranopia/ }))
     expect(getBanner()).toBeInTheDocument()
-    expect(sidebar).toBeInTheDocument()
-    expect(within(sidebar).getByRole('heading', { name: 'Palette insights' })).toBeInTheDocument()
-    // Insights keeps reporting the original palette colors.
-    expect(within(sidebar).getByRole('rowheader', { name: /#1 #FF0000/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Undo last change' })).toBeDisabled()
 
-    await openVisionPicker(user)
-    await user.click(
-      within(screen.getByRole('dialog', { name: 'Color vision simulation' })).getByRole(
-        'radio',
-        { name: /^Tritanopia/ },
-      ),
-    )
-    expect(getVisionTrigger()).toHaveAttribute('aria-label', 'Color vision: Tritanopia')
-    expect(sidebar).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Undo last change' })).toBeDisabled()
-
-    // Focus returned to the trigger; the one-shot Space guard generates while
-    // the sidebar and simulation stay open.
+    // Space generates while the non-editable panel has focus; simulation stays active.
     await user.keyboard(' ')
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(sidebar).toBeInTheDocument()
+    expect(getVisionPanel()).toBeInTheDocument()
     expect(getBanner()).toBeInTheDocument()
+    expect(getVisionTrigger()).not.toHaveFocus()
     const generated = getHexes()
     expect(generated).not.toEqual(original)
-    expect(getVisionTrigger()).not.toHaveFocus()
     expect(screen.getByRole('button', { name: 'Undo last change' })).toBeEnabled()
     getSwatchStyles().forEach((entry, index) => {
-      expect(entry.swatch).toBe(simulateColorVision(generated[index], 'tritanopia'))
+      expect(entry.swatch).toBe(simulateColorVision(generated[index], 'deuteranopia'))
     })
 
-    // Undo removes the generation entry only; simulation stays active.
+    // Undo removes the generation entry only; simulation and panel stay active.
     await user.keyboard('{Control>}z{/Control}')
     expect(getHexes()).toEqual(original)
-    expect(getVisionTrigger()).toHaveAttribute('aria-label', 'Color vision: Tritanopia')
+    expect(getVisionPanel()).toBeInTheDocument()
+    expect(getVisionTrigger()).toHaveAttribute('aria-label', 'Color vision: Deuteranopia')
     expect(getBanner()).toBeInTheDocument()
-    expect(sidebar).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Undo last change' })).toBeDisabled()
     getSwatchStyles().forEach((entry, index) => {
-      expect(entry.swatch).toBe(simulateColorVision(original[index], 'tritanopia'))
+      expect(entry.swatch).toBe(simulateColorVision(original[index], 'deuteranopia'))
     })
 
-    await user.click(within(sidebar).getByRole('button', { name: 'Close palette insights' }))
-    expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+    // Switching back to insights closes the vision panel, but keeps simulation
+    // active and reports the original palette colors.
+    await user.click(screen.getByRole('button', { name: 'Palette insights' }))
+    expect(screen.queryByRole('complementary', { name: 'Color vision simulation' })).toBeNull()
+    const insights = screen.getByRole('complementary', { name: 'Palette insights' })
     expect(getBanner()).toBeInTheDocument()
+    expect(within(insights).getByRole('rowheader', { name: /#1 #FF0000/ })).toBeInTheDocument()
+    getSwatchStyles().forEach((entry, index) => {
+      expect(entry.swatch).toBe(simulateColorVision(original[index], 'deuteranopia'))
+    })
+
+    // Exiting via the banner does not close the insights sidebar.
+    await user.click(screen.getByRole('button', { name: 'Exit color vision simulation' }))
+    expect(
+      screen.queryByRole('region', { name: 'Color vision simulation active' }),
+    ).not.toBeInTheDocument()
+    expect(insights).toBeInTheDocument()
+    expect(getVisionTrigger()).toHaveAttribute('aria-label', 'Color vision: Off')
+    expect(app).toHaveClass('app--insights-open')
+    expect(app).not.toHaveClass('app--vision-open')
+    expect(screen.getByRole('button', { name: 'Undo last change' })).toBeDisabled()
   })
 
-  it('supports keyboard navigation and Escape, and resets on reload without persisting', async () => {
+  it('supports keyboard navigation, Escape, and resets on reload without persisting', async () => {
     const user = userEvent.setup()
     setViewportWidth(1024)
     const colors = BASE_PALETTE.slice(0, 3)
@@ -257,35 +297,44 @@ describe('color vision simulation', () => {
     const trigger = getVisionTrigger()
     trigger.focus()
     await user.keyboard('{Enter}')
-    let dialog = screen.getByRole('dialog', { name: 'Color vision simulation' })
-    expect(within(dialog).getByRole('radio', { name: /^Off/ })).toHaveFocus()
+    let panel = getVisionPanel()
+    expect(panel).toHaveFocus()
 
+    const offRadio = within(panel).getByRole('radio', { name: /^Off/ })
+    offRadio.focus()
     await user.keyboard('{ArrowDown}')
-    expect(within(dialog).getByRole('radio', { name: /^Protanopia/ })).toHaveFocus()
+    expect(within(panel).getByRole('radio', { name: /^Protanopia/ })).toHaveFocus()
     await user.keyboard('{ArrowDown}')
-    expect(within(dialog).getByRole('radio', { name: /^Deuteranopia/ })).toHaveFocus()
+    expect(within(panel).getByRole('radio', { name: /^Deuteranopia/ })).toHaveFocus()
     await user.keyboard('{End}')
-    expect(within(dialog).getByRole('radio', { name: /^Achromatopsia/ })).toHaveFocus()
+    expect(within(panel).getByRole('radio', { name: /^Achromatopsia/ })).toHaveFocus()
     await user.keyboard('{ArrowUp}')
-    expect(within(dialog).getByRole('radio', { name: /^Tritanopia/ })).toHaveFocus()
+    const tritanopia = within(panel).getByRole('radio', { name: /^Tritanopia/ })
+    expect(tritanopia).toHaveFocus()
     await user.keyboard('{Enter}')
 
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(tritanopia).toHaveAttribute('aria-checked', 'true')
     expect(getVisionTrigger()).toHaveAttribute('aria-label', 'Color vision: Tritanopia')
-    expect(getVisionTrigger()).toHaveFocus()
+    expect(getVisionTrigger()).toHaveAttribute('aria-expanded', 'true')
     expect(getBanner()).toBeInTheDocument()
     expect(new URLSearchParams(window.location.search).get('vision')).toBeNull()
     expect(window.localStorage.getItem(STORAGE_KEY) ?? '').not.toContain('vision')
 
-    // Escape cancels an open picker without changing or exiting the simulation.
-    await user.keyboard('{Enter}')
-    dialog = screen.getByRole('dialog', { name: 'Color vision simulation' })
-    expect(within(dialog).getByRole('radio', { name: /^Tritanopia/ })).toHaveFocus()
+    // Escape closes the panel without changing or exiting the simulation.
     await user.keyboard('{Escape}')
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('complementary', { name: 'Color vision simulation' })).toBeNull()
     expect(getVisionTrigger()).toHaveFocus()
     expect(getVisionTrigger()).toHaveAttribute('aria-label', 'Color vision: Tritanopia')
+    expect(getVisionTrigger()).toHaveAttribute('aria-expanded', 'false')
     expect(getBanner()).toBeInTheDocument()
+
+    // Reopening shows the currently selected mode.
+    await user.keyboard('{Enter}')
+    panel = getVisionPanel()
+    expect(within(panel).getByRole('radio', { name: /^Tritanopia/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
 
     // Reloading resets simulation to Off and keeps the original palette.
     unmount()
@@ -296,7 +345,7 @@ describe('color vision simulation', () => {
     expect(getSwatchStyles().map((entry) => entry.swatch)).toEqual(colors)
   })
 
-  it('places the vision picker in the toolbar or the compact picker row based on stage width', () => {
+  it('places the vision trigger in the toolbar or the compact picker row based on stage width', () => {
     const originalWidth = window.innerWidth
     try {
       setViewportWidth(1024)
