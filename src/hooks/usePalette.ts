@@ -19,6 +19,11 @@ import {
   saveStoredHistory,
   type PaletteHistoryRecord,
 } from '../lib/paletteHistory'
+import {
+  DEFAULT_PREFERENCES,
+  normalizePreferences,
+  type GenerationPreferences,
+} from '../lib/preferences'
 import { arrangeExtraction, createInitialState, paletteReducer, settingsEqual } from '../lib/paletteState'
 import { readStoredPalette, saveStoredPalette } from '../lib/storage'
 import { parsePaletteParams, parseSettingsParams, syncPaletteToUrl } from '../lib/urlState'
@@ -26,20 +31,21 @@ import { parsePaletteParams, parseSettingsParams, syncPaletteToUrl } from '../li
 /** Outcome of choosing a harmony or mood from a picker. */
 export type SettingsApplyResult = 'unchanged' | 'locked' | 'regenerated'
 
-function readInitialState() {
+function readInitialState(preferences: GenerationPreferences) {
   if (typeof window === 'undefined') {
-    return createInitialState({ urlColors: null, saved: null })
+    return createInitialState({ urlColors: null, saved: null, preferences })
   }
   const search = window.location.search
   return createInitialState({
     urlColors: parsePaletteParams(search),
     urlSettings: parseSettingsParams(search),
     saved: readStoredPalette(),
+    preferences,
   })
 }
 
-export function usePalette() {
-  const [state, dispatch] = useReducer(paletteReducer, undefined, readInitialState)
+export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFERENCES) {
+  const [state, dispatch] = useReducer(paletteReducer, preferences, readInitialState)
   const { swatches, settings, history } = state
   const [paletteHistory, setPaletteHistory] = useState<PaletteHistoryRecord[]>(() =>
     typeof window === 'undefined' ? [] : readStoredHistory(),
@@ -348,6 +354,31 @@ export function usePalette() {
     [restorePaletteRecord],
   )
 
+  /**
+   * Starts a fresh unlocked palette from the supplied generation defaults.
+   * Reuses the restore path so the previous palette/settings/locks are
+   * undoable in one step and the new state is recorded in durable history.
+   */
+  const newPaletteFromPreferences = useCallback(
+    (input: GenerationPreferences): boolean => {
+      const prefs = normalizePreferences(input)
+      const placeholders = Array.from({ length: prefs.colorCount }, () => ({
+        hex: '#000000',
+        locked: false,
+      }))
+      const generated = generatePalette({
+        swatches: placeholders,
+        harmony: prefs.harmony,
+        mood: prefs.mood,
+      })
+      const settings = { harmony: prefs.harmony, mood: prefs.mood }
+      dispatch({ type: 'restoreHistory', colors: generated.colors, settings })
+      recordHistory(generated.colors, settings)
+      return true
+    },
+    [recordHistory],
+  )
+
   const deleteHistoryEntry = useCallback((id: string) => {
     setPaletteHistory((entries) => removeHistoryEntry(entries, id))
   }, [])
@@ -379,6 +410,7 @@ export function usePalette() {
     reorderSwatches,
     restoreHistory,
     restoreFavorite,
+    newPaletteFromPreferences,
     deleteHistoryEntry,
     clearHistory,
     setHarmony,

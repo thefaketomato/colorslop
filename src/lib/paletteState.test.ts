@@ -110,6 +110,48 @@ describe('createInitialState settings precedence', () => {
     expect(state.swatches).toHaveLength(PALETTE_LIMITS.default)
     expect(state.history).toEqual([])
   })
+
+  it('uses generation preferences for a fresh palette when no URL/saved palette exists', () => {
+    const preferences = { colorCount: 8, harmony: 'triadic' as const, mood: 'vivid' as const }
+    const state = createInitialState({
+      urlColors: null,
+      saved: null,
+      preferences,
+      random: () => 0.25,
+    })
+    expect(state.settings).toEqual({ harmony: 'triadic', mood: 'vivid' })
+    expect(state.swatches).toHaveLength(8)
+    expect(new Set(state.swatches.map((swatch) => swatch.hex)).size).toBe(8)
+    expect(state.swatches.every((swatch) => !swatch.locked)).toBe(true)
+  })
+
+  it('prefers URL and saved palettes over generation preferences', () => {
+    const preferences = { colorCount: 9, harmony: 'tetradic' as const, mood: 'soft' as const }
+    const urlState = createInitialState({
+      urlColors: ['#FF0000', '#00FF00', '#0000FF'],
+      urlSettings: TRIADIC,
+      saved: null,
+      preferences,
+    })
+    expect(urlState.settings).toEqual(TRIADIC)
+    expect(urlState.swatches.map((swatch) => swatch.hex)).toEqual([
+      '#FF0000',
+      '#00FF00',
+      '#0000FF',
+    ])
+
+    const urlAuto = createInitialState({
+      urlColors: ['#FF0000', '#00FF00'],
+      saved: null,
+      preferences,
+    })
+    expect(urlAuto.settings).toEqual(DEFAULT_SETTINGS)
+    expect(urlAuto.swatches).toHaveLength(2)
+
+    const savedState = createInitialState({ urlColors: null, saved, preferences })
+    expect(savedState.settings).toEqual({ harmony: 'monochromatic', mood: 'moody' })
+    expect(savedState.swatches).toHaveLength(saved.colors.length)
+  })
 })
 
 describe('paletteReducer', () => {

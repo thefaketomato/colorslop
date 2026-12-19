@@ -14,6 +14,7 @@ import {
   ImagePlus,
   Link as LinkIcon,
   Plus,
+  Settings,
   SlidersHorizontal,
   Star,
   Undo2,
@@ -39,11 +40,13 @@ import {
 } from './components/PaletteHistoryPanel'
 import { INSIGHTS_SIDEBAR_ID, PaletteInsights } from './components/PaletteInsights'
 import { ShadeRampDialog } from './components/ShadeRampDialog'
+import { PreferencesDialog } from './components/PreferencesDialog'
 import { StylePicker, type PickerKind } from './components/StylePicker'
 import { PALETTE_LIMITS } from './config'
 import { useFavorites } from './hooks/useFavorites'
 import { useImageImport } from './hooks/useImageImport'
 import { usePalette } from './hooks/usePalette'
+import { usePreferences } from './hooks/usePreferences'
 import { useTransientFlag } from './hooks/useTransientFlag'
 import { useViewportWidth } from './hooks/useViewportWidth'
 import {
@@ -57,6 +60,7 @@ import { COLOR_VISION_OPTIONS, type ColorVisionMode } from './lib/colorVision'
 import type { FavoritePalette } from './lib/favorites'
 import { HARMONY_OPTIONS, MOOD_OPTIONS, type HarmonyMode, type MoodMode } from './lib/harmonies'
 import type { PaletteHistoryRecord } from './lib/paletteHistory'
+import type { GenerationPreferences } from './lib/preferences'
 import type { RampStep } from './lib/ramps'
 import {
   computeSidebarWidth,
@@ -88,6 +92,7 @@ function detectApplePlatform(): boolean {
 }
 
 function App() {
+  const { preferences, setPreferences } = usePreferences()
   const {
     swatches,
     settings,
@@ -107,12 +112,13 @@ function App() {
     paletteHistory,
     restoreHistory,
     restoreFavorite,
+    newPaletteFromPreferences,
     deleteHistoryEntry,
     clearHistory,
     setHarmony,
     setMood,
     undo,
-  } = usePalette()
+  } = usePalette(preferences)
   const { favorites, saveFavorite, updateFavorite, deleteFavorite, importFavorites } =
     useFavorites()
 
@@ -159,6 +165,9 @@ function App() {
   const [extractRequest, setExtractRequest] = useState<ExtractRequest | null>(null)
   const extractIdRef = useRef(0)
   const extractButtonRef = useRef<HTMLButtonElement>(null)
+  const [preferencesOpen, setPreferencesOpen] = useState(false)
+  const preferencesTriggerRef = useRef<HTMLButtonElement>(null)
+  const wasPreferencesOpenRef = useRef(false)
   const [rampRequest, setRampRequest] = useState<{
     swatchId: string
     trigger: HTMLButtonElement | null
@@ -522,8 +531,42 @@ function App() {
     [allLocked, notify, resetAdjustments],
   )
 
+  const openPreferences = useCallback(() => {
+    resetAdjustments()
+    setOpenPicker(null)
+    setPreferencesOpen(true)
+  }, [resetAdjustments])
+
+  const closePreferences = useCallback(() => setPreferencesOpen(false), [])
+
+  const handleSavePreferences = useCallback(
+    (next: GenerationPreferences) => {
+      setPreferences(next)
+      notify('Generation preferences saved')
+    },
+    [notify, setPreferences],
+  )
+
+  const handleCreatePaletteFromDefaults = useCallback(
+    (next: GenerationPreferences): boolean => {
+      setPreferences(next)
+      resetAdjustments()
+      const created = newPaletteFromPreferences(next)
+      if (created) notify('New palette created from defaults')
+      return created
+    },
+    [newPaletteFromPreferences, notify, resetAdjustments, setPreferences],
+  )
+
+  // Return focus to the Preferences trigger whenever the dialog closes.
+  useEffect(() => {
+    const wasOpen = wasPreferencesOpenRef.current
+    wasPreferencesOpenRef.current = preferencesOpen
+    if (wasOpen && !preferencesOpen) preferencesTriggerRef.current?.focus()
+  }, [preferencesOpen])
+
   const imageDropActive = useImageImport({
-    enabled: extractRequest === null && !rampOpen,
+    enabled: extractRequest === null && !rampOpen && !preferencesOpen,
     onImageFile: (file) => openExtractDialog(file),
     onRejected: notify,
   })
@@ -574,7 +617,7 @@ function App() {
       }
       if (event.defaultPrevented || event.isComposing) return
       // An open picker or modal dialog owns keyboard interaction until it closes.
-      if (activePicker !== null || extractOpen || rampOpen) return
+      if (activePicker !== null || extractOpen || rampOpen || preferencesOpen) return
 
       const key = event.key.toLowerCase()
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && key === 'z') {
@@ -600,7 +643,7 @@ function App() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [activePicker, extractOpen, handleGenerate, handleUndo, rampOpen])
+  }, [activePicker, extractOpen, handleGenerate, handleUndo, preferencesOpen, rampOpen])
 
   const undoShortcut = detectApplePlatform() ? '⌘Z' : 'Ctrl+Z'
 
@@ -658,6 +701,20 @@ function App() {
         />
       </button>
     </div>
+  )
+
+  const preferencesButton = (
+    <button
+      ref={preferencesTriggerRef}
+      type="button"
+      className="btn btn--icon preferences-trigger"
+      aria-label="Generation preferences"
+      title="Generation preferences — defaults for new palettes"
+      aria-haspopup="dialog"
+      onClick={openPreferences}
+    >
+      <Settings size={18} strokeWidth={2.1} aria-hidden="true" />
+    </button>
   )
 
   const adjustmentsButton = (
@@ -838,25 +895,29 @@ function App() {
               {harmonyPicker}
               {moodPicker}
               {visionTrigger}
+              {preferencesButton}
             </div>
           </>
         ) : (
-          <div className="toolbar" role="group" aria-label="Palette actions">
-            {harmonyPicker}
-            {moodPicker}
-            <span className="toolbar__divider" aria-hidden="true" />
-            {generateButton}
-            <span className="toolbar__divider" aria-hidden="true" />
-            {addButton}
-            {extractButton}
-            {visionTrigger}
-            {favoritesButton}
-            {historyButton}
-            {adjustmentsButton}
-            {insightsButton}
-            {undoButton}
-            {shareButton}
-          </div>
+          <>
+            <div className="toolbar" role="group" aria-label="Palette actions">
+              {harmonyPicker}
+              {moodPicker}
+              <span className="toolbar__divider" aria-hidden="true" />
+              {generateButton}
+              <span className="toolbar__divider" aria-hidden="true" />
+              {addButton}
+              {extractButton}
+              {visionTrigger}
+              {favoritesButton}
+              {historyButton}
+              {adjustmentsButton}
+              {insightsButton}
+              {undoButton}
+              {shareButton}
+            </div>
+            {preferencesButton}
+          </>
         )}
       </header>
 
@@ -939,6 +1000,15 @@ function App() {
           onSelect={handleVisionSelect}
           onClose={closeVision}
           triggerRef={visionTriggerRef}
+        />
+      )}
+
+      {preferencesOpen && (
+        <PreferencesDialog
+          preferences={preferences}
+          onSave={handleSavePreferences}
+          onCreatePalette={handleCreatePaletteFromDefaults}
+          onClose={closePreferences}
         />
       )}
 

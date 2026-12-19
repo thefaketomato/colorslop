@@ -2,6 +2,11 @@ import { HISTORY_LIMIT, PALETTE_LIMITS } from '../config'
 import { normalizeHex } from './color'
 import { generatePalette } from './generator'
 import { DEFAULT_SETTINGS, isHarmonyMode, isMoodMode, type PaletteSettings } from './harmonies'
+import {
+  DEFAULT_PREFERENCES,
+  normalizePreferences,
+  type GenerationPreferences,
+} from './preferences'
 import type { PaletteSnapshot } from './storage'
 
 export interface Swatch {
@@ -40,6 +45,7 @@ export function settingsEqual(first: PaletteSettings, second: PaletteSettings): 
 interface InitialSwatchOptions {
   urlColors: string[] | null
   saved: PaletteSnapshot | null
+  preferences?: GenerationPreferences
   random?: () => number
 }
 
@@ -56,6 +62,7 @@ interface InitialSwatchOptions {
 export function createInitialSwatches({
   urlColors,
   saved,
+  preferences = DEFAULT_PREFERENCES,
   random = Math.random,
 }: InitialSwatchOptions): Swatch[] {
   if (urlColors) {
@@ -73,14 +80,15 @@ export function createInitialSwatches({
     return saved.colors.map((hex, index) => newSwatch(hex, saved.locked[index] === true))
   }
 
-  const placeholders = Array.from({ length: PALETTE_LIMITS.default }, () => ({
+  const initial = normalizePreferences(preferences)
+  const placeholders = Array.from({ length: initial.colorCount }, () => ({
     hex: '#000000',
     locked: false,
   }))
   const generated = generatePalette({
     swatches: placeholders,
-    harmony: DEFAULT_SETTINGS.harmony,
-    mood: DEFAULT_SETTINGS.mood,
+    harmony: initial.harmony,
+    mood: initial.mood,
     random,
   })
   return generated.colors.map((hex) => newSwatch(hex))
@@ -95,9 +103,10 @@ export function createInitialState({
   urlColors,
   urlSettings,
   saved,
+  preferences = DEFAULT_PREFERENCES,
   random = Math.random,
 }: InitialStateOptions): PaletteState {
-  const swatches = createInitialSwatches({ urlColors, saved, random })
+  const swatches = createInitialSwatches({ urlColors, saved, preferences, random })
 
   let settings: PaletteSettings
   if (urlColors) {
@@ -105,7 +114,8 @@ export function createInitialState({
   } else if (saved) {
     settings = { harmony: saved.harmony, mood: saved.mood }
   } else {
-    settings = { ...DEFAULT_SETTINGS }
+    const initial = normalizePreferences(preferences)
+    settings = { harmony: initial.harmony, mood: initial.mood }
   }
 
   return { swatches, settings, history: [] }

@@ -36,7 +36,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [F-08](#f-08--saved--favorite-palettes) | Feature | P2 | Done | Saved / favorite palettes |
 | [F-09](#f-09--shade-and-tint-ramps) | Feature | P2 | Done | Shade and tint ramps |
 | [F-10](#f-10--redo-stack) | Feature | P2 | Planned | Redo stack |
-| [F-11](#f-11--generation-defaults-and-preferences) | Feature | P3 | Exploring | Generation defaults and preferences |
+| [F-11](#f-11--generation-defaults-and-preferences) | Feature | P3 | Done | Generation defaults and preferences |
 | [F-12](#f-12--keyboard-shortcuts-help-overlay) | Feature | P3 | Exploring | Keyboard shortcuts help overlay |
 | [F-13](#f-13--choose-the-harmony-anchor) | Feature | P3 | Exploring | Choose the harmony anchor |
 | [B-01](#b-01--restore-keyboard-focus-after-removing-a-swatch) | Bug | P1 | Confirmed | Restore keyboard focus after removing a swatch |
@@ -214,10 +214,17 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### F-11 · Generation defaults and preferences
 
-**Priority:** P3 · **Status:** Exploring
+**Priority:** P3 · **Status:** Done (2026-12-19)
 
-- User-level defaults for starting color count (2–16), default harmony, and default mood, stored locally (currently new palettes start at 5 colors with Auto/Auto from `config.ts` / `harmonies.ts`).
-- Possibly allow pinning the color count across reloads while keeping shareable URLs unchanged; test migration/compat.
+**Goal:** Let users choose defaults for fresh palettes without changing the active palette or shareable URLs.
+
+**Delivered**
+- **Pure preferences store** (`src/lib/preferences.ts`): `GenerationPreferences` (`colorCount`, `harmony`, `mood`), `DEFAULT_PREFERENCES` (5 / Auto / Auto), normalization/clamping (integer 2–16, invalid modes fall back individually), value equality, and versioned `{ version: 1, preferences }` read/save under separate key `colorslop.preferences.v1`. Corrupt/unsupported/missing storage and quota errors fall back safely; preferences are never stored in the palette URL, undo stack, history, or favorites.
+- **Hook + initial-state wiring** (`usePreferences.ts`, `usePalette.ts`, `paletteState.ts`, `App.tsx`): App loads preferences before the palette reducer. Fresh palettes with no URL and no saved palette are generated using the preference count/harmony/mood. Load priority remains valid URL palette > saved palette > fresh palette; saved palettes and shared URLs (including palette-only URLs resolving to Auto/Auto) ignore local defaults, and no URL parameters were added.
+- **Preferences modal** (`PreferencesDialog.tsx`): native modal opened from a gear trigger (`Generation preferences`) placed at the right of the full-width topbar on wider layouts and as a fourth compact-row chip at ≤560px. Draft controls: default color count range slider with −/+ steppers and numeric output (2–16), Default harmony/Mood selects populated from existing option metadata with descriptions, live summary (`New palettes start with 8 colors · Triadic · Vivid`), and Reset defaults. Footer actions: Reset defaults, Cancel, Save defaults, and New palette from defaults.
+- **Semantics:** Cancel/Esc/close/backdrop discard draft edits and return focus to the trigger. Save defaults persists preferences only, closes the dialog, and announces `Generation preferences saved` without touching current palette, URL, undo, or history. New palette from defaults also persists the draft, closes/returns focus, generates a fresh unlocked palette from the chosen count/harmony/mood, syncs URL/storage, records one durable history entry, announces `New palette created from defaults`, and pushes one undo snapshot so Undo restores the previous palette/settings/locks. Global palette shortcuts and window-wide image import are paused while the modal is open.
+- **Toolbar fit:** preferences trigger sits in the topbar's right grid column (no toolbar crowding) at wider stages and as the fourth compact picker-row chip on narrow stages; responsive breakpoints retuned so the centered toolbar never overlaps the gear (Generate keycap hidden ≤700px, Generate icon-only in the 561–650px band and ≤500px, brand wordmark appears ≥1140px after the rename). Verified in Chromium from 320–1440px with 5/16 colors, docked sidebars, and modal layouts.
+- Covered by `preferences.test.ts` (defaults, normalization, snapshots, persistence corruption/quota), `paletteState.test.ts` (fresh preferences vs URL/saved precedence and count/settings), and `AppPreferences.test.tsx` (dialog draft/reset/Cancel/Esc/backdrop/shortcut pause, Save defaults isolation, fresh reload/saved override/URL override, responsive trigger placement, New palette + undo/locks/history/URL/storage).
 
 ### F-12 · Keyboard shortcuts help overlay
 
