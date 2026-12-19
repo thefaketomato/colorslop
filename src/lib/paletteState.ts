@@ -126,7 +126,6 @@ export type PaletteAction =
   | { type: 'applySettings'; settings: PaletteSettings; candidates: string[] | null }
   | { type: 'applyExtraction'; extracted: string[]; targetCount: number }
   | { type: 'setColor'; id: string; hex: string }
-  | { type: 'previewColor'; id: string; hex: string; recordHistory: boolean }
   | { type: 'applyAdjustments'; colors: string[] }
   | { type: 'restoreHistory'; colors: string[]; settings: PaletteSettings }
   | { type: 'toggleLock'; id: string }
@@ -301,18 +300,6 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
           swatch.id === action.id ? { ...swatch, hex: action.hex } : swatch,
         ),
         history: withSnapshot(state),
-      }
-    }
-
-    case 'previewColor': {
-      if (!state.swatches.some((swatch) => swatch.id === action.id)) return state
-
-      return {
-        ...state,
-        swatches: state.swatches.map((swatch) =>
-          swatch.id === action.id ? { ...swatch, hex: action.hex } : swatch,
-        ),
-        history: action.recordHistory ? withSnapshot(state) : state.history,
       }
     }
 

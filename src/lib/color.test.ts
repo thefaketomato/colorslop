@@ -5,10 +5,12 @@ import {
   contrastRatio,
   hexToRgb,
   hslToHex,
+  hsvToHex,
   normalizeHex,
   readableInk,
   relativeLuminance,
   rgbToHex,
+  rgbToHsv,
 } from './color'
 
 describe('normalizeHex', () => {
@@ -59,6 +61,48 @@ describe('rgb conversion', () => {
     expect(hslToHex(0, 0, 100)).toBe('#FFFFFF')
     expect(hslToHex(0, 0, 0)).toBe('#000000')
     expect(hslToHex(0, 0, 50)).toBe('#808080')
+  })
+})
+
+describe('hsv conversion', () => {
+  it('converts rgb to hsv', () => {
+    expect(rgbToHsv({ r: 255, g: 0, b: 0 })).toEqual({ h: 0, s: 100, v: 100 })
+    expect(rgbToHsv({ r: 0, g: 255, b: 0 })).toEqual({ h: 120, s: 100, v: 100 })
+    expect(rgbToHsv({ r: 0, g: 0, b: 255 })).toEqual({ h: 240, s: 100, v: 100 })
+    expect(rgbToHsv({ r: 255, g: 255, b: 255 })).toEqual({ h: 0, s: 0, v: 100 })
+    expect(rgbToHsv({ r: 0, g: 0, b: 0 })).toEqual({ h: 0, s: 0, v: 0 })
+    expect(rgbToHsv({ r: 128, g: 128, b: 128 })).toMatchObject({ h: 0, s: 0 })
+    expect(rgbToHsv({ r: 128, g: 128, b: 128 }).v).toBeCloseTo(50.196, 2)
+  })
+
+  it('converts hsv to hex', () => {
+    expect(hsvToHex(0, 100, 100)).toBe('#FF0000')
+    expect(hsvToHex(120, 100, 100)).toBe('#00FF00')
+    expect(hsvToHex(240, 100, 100)).toBe('#0000FF')
+    expect(hsvToHex(360, 100, 100)).toBe('#FF0000')
+    expect(hsvToHex(-120, 100, 100)).toBe('#0000FF')
+    expect(hsvToHex(0, 0, 100)).toBe('#FFFFFF')
+    expect(hsvToHex(0, 100, 0)).toBe('#000000')
+    expect(hsvToHex(0, 0, 50)).toBe('#808080')
+  })
+
+  it('clamps out-of-range saturation and value', () => {
+    expect(hsvToHex(0, 200, 100)).toBe('#FF0000')
+    expect(hsvToHex(0, -20, 100)).toBe('#FFFFFF')
+    expect(hsvToHex(0, 100, 200)).toBe('#FF0000')
+    expect(hsvToHex(0, 100, -5)).toBe('#000000')
+  })
+
+  it('round-trips representative rgb values through hsv', () => {
+    for (const color of [
+      { r: 255, g: 87, b: 51 },
+      { r: 56, g: 102, b: 65 },
+      { r: 12, g: 34, b: 56 },
+      { r: 242, g: 232, b: 207 },
+    ]) {
+      const hsv = rgbToHsv(color)
+      expect(hsvToHex(hsv.h, hsv.s, hsv.v)).toBe(rgbToHex(color))
+    }
   })
 })
 

@@ -15,6 +15,7 @@ import {
   Star,
   Undo2,
 } from 'lucide-react'
+import { ColorEditorDialog } from './components/ColorEditorDialog'
 import { ColorVisionBanner } from './components/ColorVisionBanner'
 import {
   COLOR_VISION_SIDEBAR_ID,
@@ -35,7 +36,6 @@ import {
   PaletteHistoryPanel,
 } from './components/PaletteHistoryPanel'
 import { INSIGHTS_SIDEBAR_ID, PaletteInsights } from './components/PaletteInsights'
-import { ShadeRampDialog } from './components/ShadeRampDialog'
 import { PreferencesDialog } from './components/PreferencesDialog'
 import { StylePicker, type PickerKind } from './components/StylePicker'
 import { PALETTE_LIMITS } from './config'
@@ -102,8 +102,6 @@ function App() {
     removeColor,
     toggleLock,
     setColor,
-    previewColor,
-    commitColorPreview,
     applyAdjustments,
     reorderSwatches,
     paletteHistory,
@@ -165,17 +163,17 @@ function App() {
   const [preferencesOpen, setPreferencesOpen] = useState(false)
   const preferencesTriggerRef = useRef<HTMLButtonElement>(null)
   const wasPreferencesOpenRef = useRef(false)
-  const [rampRequest, setRampRequest] = useState<{
+  const [editorRequest, setEditorRequest] = useState<{
     swatchId: string
     trigger: HTMLButtonElement | null
   } | null>(null)
-  const rampOpen = rampRequest !== null
-  const rampSwatch = rampRequest
-    ? swatches.find((swatch) => swatch.id === rampRequest.swatchId) ?? null
+  const editorOpen = editorRequest !== null
+  const editorSwatch = editorRequest
+    ? swatches.find((swatch) => swatch.id === editorRequest.swatchId) ?? null
     : null
-  const rampIndex = rampSwatch ? swatches.indexOf(rampSwatch) : -1
-  const lastRampTriggerRef = useRef<HTMLButtonElement | null>(null)
-  const wasRampOpenRef = useRef(false)
+  const editorIndex = editorSwatch ? swatches.indexOf(editorSwatch) : -1
+  const lastEditorTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const wasEditorOpenRef = useRef(false)
   const previousSidebarRef = useRef<SidebarKind | null>(null)
   const insightsTriggerRef = useRef<HTMLButtonElement>(null)
   const adjustmentsTriggerRef = useRef<HTMLButtonElement>(null)
@@ -345,22 +343,6 @@ function App() {
     [resetAdjustments, setColor],
   )
 
-  const handleColorPreview = useCallback(
-    (id: string, hex: string, recordHistory: boolean) => {
-      resetAdjustments()
-      previewColor(id, hex, recordHistory)
-    },
-    [previewColor, resetAdjustments],
-  )
-
-  const handleColorCommit = useCallback(
-    (id: string, hex: string) => {
-      resetAdjustments()
-      commitColorPreview(id, hex)
-    },
-    [commitColorPreview, resetAdjustments],
-  )
-
   const handleUndo = useCallback(() => {
     resetAdjustments()
     undo()
@@ -418,38 +400,38 @@ function App() {
     [importFavorites],
   )
 
-  const handleOpenRamp = useCallback(
+  const handleOpenColorEditor = useCallback(
     (swatchId: string, trigger: HTMLButtonElement | null) => {
       resetAdjustments()
       setOpenPicker(null)
-      lastRampTriggerRef.current = trigger
-      setRampRequest({ swatchId, trigger })
+      lastEditorTriggerRef.current = trigger
+      setEditorRequest({ swatchId, trigger })
     },
     [resetAdjustments],
   )
 
-  const handleRampClose = useCallback(() => setRampRequest(null), [])
+  const handleColorEditorClose = useCallback(() => setEditorRequest(null), [])
 
-  const handleRampApply = useCallback(
-    (swatchId: string, hex: string, step: RampStep) => {
+  const handleColorEditorApply = useCallback(
+    (swatchId: string, hex: string, step: RampStep | null) => {
       resetAdjustments()
       setColor(swatchId, hex)
-      setRampRequest(null)
-      notify(`Applied step ${step} · ${hex}`)
+      setEditorRequest(null)
+      notify(step ? `Applied step ${step} · ${hex}` : `Applied ${hex}`)
     },
     [notify, resetAdjustments, setColor],
   )
 
-  // Return focus to the swatch's ramp trigger whenever the dialog closes.
+  // Return focus to the swatch's edit trigger whenever the dialog closes.
   useEffect(() => {
-    const wasOpen = wasRampOpenRef.current
-    wasRampOpenRef.current = rampOpen
-    if (wasOpen && !rampOpen) {
-      const trigger = lastRampTriggerRef.current
+    const wasOpen = wasEditorOpenRef.current
+    wasEditorOpenRef.current = editorOpen
+    if (wasOpen && !editorOpen) {
+      const trigger = lastEditorTriggerRef.current
       if (trigger?.isConnected) focusWithSpaceGuard(trigger)
-      lastRampTriggerRef.current = null
+      lastEditorTriggerRef.current = null
     }
-  }, [focusWithSpaceGuard, rampOpen])
+  }, [editorOpen, focusWithSpaceGuard])
 
   const handleHarmonySelect = useCallback(
     (harmony: HarmonyMode) => {
@@ -546,7 +528,7 @@ function App() {
   }, [focusWithSpaceGuard, preferencesOpen])
 
   const imageDropActive = useImageImport({
-    enabled: extractRequest === null && !rampOpen && !preferencesOpen,
+    enabled: extractRequest === null && !editorOpen && !preferencesOpen,
     onImageFile: (file) => openExtractDialog(file),
     onRejected: notify,
   })
@@ -597,7 +579,7 @@ function App() {
       }
       if (event.defaultPrevented || event.isComposing) return
       // An open picker or modal dialog owns keyboard interaction until it closes.
-      if (activePicker !== null || extractOpen || rampOpen || preferencesOpen) return
+      if (activePicker !== null || extractOpen || editorOpen || preferencesOpen) return
 
       const key = event.key.toLowerCase()
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && key === 'z') {
@@ -623,7 +605,7 @@ function App() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [activePicker, extractOpen, handleGenerate, handleUndo, preferencesOpen, rampOpen])
+  }, [activePicker, extractOpen, handleGenerate, handleUndo, preferencesOpen, editorOpen])
 
   const undoShortcut = detectApplePlatform() ? '⌘Z' : 'Ctrl+Z'
 
@@ -912,11 +894,9 @@ function App() {
         visionMode={visionMode}
         onToggleLock={handleToggleLock}
         onColorChange={handleColorChange}
-        onColorPreview={handleColorPreview}
-        onColorCommit={handleColorCommit}
         onRemove={handleRemoveColor}
         onReorder={handleReorderSwatches}
-        onOpenRamp={handleOpenRamp}
+        onOpenColorEditor={handleOpenColorEditor}
         onNotify={notify}
       />
       </div>
@@ -1006,14 +986,14 @@ function App() {
         </div>
       )}
 
-      {rampSwatch && rampIndex >= 0 && (
-        <ShadeRampDialog
-          key={rampSwatch.id}
-          swatch={rampSwatch}
-          index={rampIndex}
+      {editorSwatch && editorIndex >= 0 && (
+        <ColorEditorDialog
+          key={editorSwatch.id}
+          swatch={editorSwatch}
+          index={editorIndex}
           total={swatches.length}
-          onApply={(hex, step) => handleRampApply(rampSwatch.id, hex, step)}
-          onClose={handleRampClose}
+          onApply={(hex, step) => handleColorEditorApply(editorSwatch.id, hex, step)}
+          onClose={handleColorEditorClose}
         />
       )}
 

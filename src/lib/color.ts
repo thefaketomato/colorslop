@@ -4,6 +4,15 @@ export interface Rgb {
   b: number
 }
 
+export interface Hsv {
+  /** Hue angle in degrees, normalized to [0, 360). */
+  h: number
+  /** Saturation percentage, 0–100. */
+  s: number
+  /** Value (brightness) percentage, 0–100. */
+  v: number
+}
+
 export const INK_DARK = '#0B0B0F'
 export const INK_LIGHT = '#FFFFFF'
 
@@ -58,6 +67,70 @@ export function hslToHex(hue: number, saturation: number, lightness: number): st
   const chroma = (1 - Math.abs(2 * l - 1)) * s
   const x = chroma * (1 - Math.abs(((h / 60) % 2) - 1))
   const m = l - chroma / 2
+
+  let r = 0
+  let g = 0
+  let b = 0
+  if (h < 60) {
+    r = chroma
+    g = x
+  } else if (h < 120) {
+    r = x
+    g = chroma
+  } else if (h < 180) {
+    g = chroma
+    b = x
+  } else if (h < 240) {
+    g = x
+    b = chroma
+  } else if (h < 300) {
+    r = x
+    b = chroma
+  } else {
+    r = chroma
+    b = x
+  }
+
+  return rgbToHex({
+    r: (r + m) * 255,
+    g: (g + m) * 255,
+    b: (b + m) * 255,
+  })
+}
+
+/** Converts sRGB channels into HSV (hue 0–360°, saturation/value 0–100%). */
+export function rgbToHsv(rgb: Rgb): Hsv {
+  const r = Math.min(255, Math.max(0, rgb.r)) / 255
+  const g = Math.min(255, Math.max(0, rgb.g)) / 255
+  const b = Math.min(255, Math.max(0, rgb.b)) / 255
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const delta = max - min
+
+  let hue = 0
+  if (delta > 0) {
+    if (max === r) hue = 60 * (((g - b) / delta) % 6)
+    else if (max === g) hue = 60 * ((b - r) / delta + 2)
+    else hue = 60 * ((r - g) / delta + 4)
+  }
+  const normalizedHue = ((hue % 360) + 360) % 360
+  const saturation = max === 0 ? 0 : delta / max
+
+  return {
+    h: normalizedHue,
+    s: saturation * 100,
+    v: max * 100,
+  }
+}
+
+/** Converts HSV (hue degrees, saturation/value percentages) to hex. */
+export function hsvToHex(hue: number, saturation: number, value: number): string {
+  const h = ((hue % 360) + 360) % 360
+  const s = Math.min(100, Math.max(0, saturation)) / 100
+  const v = Math.min(100, Math.max(0, value)) / 100
+  const chroma = v * s
+  const x = chroma * (1 - Math.abs(((h / 60) % 2) - 1))
+  const m = v - chroma
 
   let r = 0
   let g = 0

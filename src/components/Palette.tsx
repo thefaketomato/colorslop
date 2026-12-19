@@ -11,11 +11,9 @@ interface PaletteProps {
   visionMode: ColorVisionMode
   onToggleLock: (id: string) => void
   onColorChange: (id: string, hex: string) => void
-  onColorPreview: (id: string, hex: string, recordHistory: boolean) => void
-  onColorCommit: (id: string, hex: string) => void
   onRemove: (id: string) => void
   onReorder: (fromIndex: number, toIndex: number) => void
-  onOpenRamp: (id: string, trigger: HTMLButtonElement | null) => void
+  onOpenColorEditor: (id: string, trigger: HTMLButtonElement | null) => void
   onNotify: (message: string) => void
 }
 
@@ -43,11 +41,9 @@ export function Palette({
   visionMode,
   onToggleLock,
   onColorChange,
-  onColorPreview,
-  onColorCommit,
   onRemove,
   onReorder,
-  onOpenRamp,
+  onOpenColorEditor,
   onNotify,
 }: PaletteProps) {
   const paletteRef = useRef<HTMLElement>(null)
@@ -251,11 +247,9 @@ export function Palette({
           isDragging={draggingId === swatch.id}
           onToggleLock={onToggleLock}
           onColorChange={onColorChange}
-          onColorPreview={onColorPreview}
-          onColorCommit={onColorCommit}
           onRemove={onRemove}
           onMove={moveSwatch}
-          onOpenRamp={onOpenRamp}
+          onOpenColorEditor={onOpenColorEditor}
           onNotify={onNotify}
         />
       ))}

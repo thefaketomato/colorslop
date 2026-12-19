@@ -17,7 +17,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 ## Cross-cutting constraints for every item
 
 - Keep the app local-first and offline: no backend, uploads of images/palettes, or runtime network calls.
-- Preserve undo rules: lock toggles are never undone; lock state wins for surviving swatches; previews (native picker, future adjustment sliders) coalesce to one undo step.
+- Preserve undo rules: lock toggles are never undone; lock state wins for surviving swatches; multi-step previews (temporary adjustment changes) coalesce to one undo step or commit as one, and modal color-editor drafts stay uncommitted until explicit Apply.
 - New persisted state must be validated, versioned/backward-compatible, synced to the URL when shareable, and covered by storage/URL tests.
 - Reuse `src/lib/color.ts`, `oklch.ts`, `harmonies.ts`, and `generator.ts` for color math; don't duplicate conversions or scheme definitions.
 - New popovers follow `StylePicker.tsx` patterns: focus management, Esc/outside/focus-out close, arrow-key navigation where applicable, focus return, and mobile scrolling. Docked side panels (like Palette insights) stay open while other palette controls are used and close via toggle, close button, or Esc; see `PaletteInsights.tsx` and `src/lib/layout.ts`.
@@ -41,12 +41,12 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [F-13](#f-13--choose-the-harmony-anchor) | Feature | P3 | Exploring | Choose the harmony anchor |
 | [B-01](#b-01--restore-keyboard-focus-after-removing-a-swatch) | Bug | P1 | Confirmed | Restore keyboard focus after removing a swatch |
 | [B-02](#b-02--sync-palette-state-across-browser-tabs) | Bug | P2 | Confirmed | Sync palette state across browser tabs |
-| [B-03](#b-03--handle-canceled-native-color-picker-sessions) | Bug | P2 | Needs reproduction | Handle canceled native color picker sessions |
+| [B-03](#b-03--handle-canceled-native-color-picker-sessions) | Bug | P2 | Done | Handle canceled native color picker sessions |
 | [B-04](#b-04--cross-browser-audit-and-fixes) | Bug | P2 | Planned | Cross-browser audit and fixes |
 | [Q-01](#q-01--browser-based-layout-and-interaction-smoke-suite) | Quality | P2 | Planned | Browser-based layout and interaction smoke suite |
 | [Q-02](#q-02--centralized-versioned-storage-migrations) | Quality | P2 | Planned | Centralized versioned storage migrations |
 | [F-14](#f-14--pick-a-new-name-for-the-app) | Feature | P3 | Done | Pick a new name for the app |
-| [F-15](#f-15--unified-swatch-color-editor-ramp--picker) | Feature | P2 | Planned | Unified swatch color editor (ramp + picker) |
+| [F-15](#f-15--unified-swatch-color-editor-ramp--picker) | Feature | P2 | Done | Unified swatch color editor (ramp + picker) |
 
 ---
 
@@ -205,6 +205,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 - **Shortcut/dialog coordination:** modal dialog pauses global Space/Ctrl+Z shortcuts, suspends window-wide image paste/drop, and prevents dropped-file navigation. Color vision simulation remains view-only: ramps use original hex values for display, copy, and apply.
 - Covered by `ramps.test.ts` (step order/lightness targets, uniqueness, hue/chroma/gamut validity, neutral bases, label contrast ≥4.5:1, text formatting, invalid input) and `AppRamps.test.tsx` (dialog open/copy single/copy full/failure feedback, apply + lock preservation + undo/history/URL/storage + focus return, current-step disabled, color-vision originals, close/Esc/backdrop and shortcut pausing); verified in Chromium 320–1440px with 5- and 16-color palettes and dialog layouts at desktop/tablet/mobile.
 - **Toolbar/layout follow-up (2026-12-19):** converted the floating top pills into an in-flow full-width top bar spanning the palette stage, centered the toolbar buttons on the bar, kept the brand left (hiding it on compact/narrow stages), removed the redundant bottom “Space to generate” pill, and added a visible `Space` keycap to the Generate button. This prevents the toolbar from covering swatch ramp triggers; harmony popovers stay within the viewport and the vision banner sits in normal flow. Tested with Vitest (`App.test.tsx` responsive assertions) and Chromium audits at 320–1440px with 5/16 colors, sidebars, popovers, and vision mode.
+- **Unified editor follow-up (2026-12-19):** the separate per-swatch ramp button was merged into the color editor dialog (F-15); ramps remain anchored to the original swatch color and stay 50–900 OKLCH.
 
 ### F-10 · Redo stack
 
@@ -254,14 +255,18 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### F-15 · Unified swatch color editor (ramp + picker)
 
-**Priority:** P2 · **Status:** Planned
+**Priority:** P2 · **Status:** Done (2026-12-19)
 
-**Goal:** Merge the per-swatch **Open color picker** and **Shade & tint ramp** actions into one trigger that opens a single dialog combining tonal ramp adjustment with a more direct color selector.
+**Goal:** Merge the per-swatch shade/tint ramp and direct color editing into one Edit button and modal dialog.
 
-- Replace the separate `Pipette` native `<input type="color">` action and `SunMoon` `.swatch__ramp-trigger` action with one swatch action/dialog trigger (freeing a slot in the column action grid and stacked action row; revisit the top-right ramp corner placement and ≤440px/≤360px compact stacked CSS).
-- The dialog keeps the 50–900 shade/tint ramp grid (step copy, Copy full ramp, Apply/Current) and adds a direct color selector in the same dialog (e.g. a 2D color area plus hue and/or channel sliders, editable hex field, and live preview); selecting a ramp step or picking a color updates the same draft so either path can be applied from one place.
-- Preserve existing semantics: explicit Apply commits one color through the normal `setColor` path (single undo step, durable history, URL/storage sync, lock preserved), Cancel/Esc/close/backdrop discards drafts and previews without history, copy actions stay clipboard-only, color vision simulation keeps original hex values, and the modal pauses palette shortcuts/image drop while returning focus to the trigger through `focusWithSpaceGuard` so the next Space generates.
-- Keep the selector keyboard-accessible and responsive from 320–1440px with 5- and 16-color palettes; update/replace `ShadeRampDialog` and its tests (`AppRamps.test.tsx`, swatch/picker tests in `App.test.tsx`) and add pure tests for any new color-math helpers.
+**Delivered**
+- **Single swatch action:** replaced the separate `Pipette` native `<input type="color">` action and `SunMoon` corner ramp trigger with one **Edit** button (pencil icon, `.swatch__editor-trigger`, `Open color editor for #RRGGBB`, `aria-haspopup="dialog"`). Swatches now have four actions (Lock, Copy, Edit, Remove) in all layouts; removed the hidden color input, native picker listener lifecycle (`onColorPreview`/`onColorCommit`, hook `previewColor`/`commitColorPreview`, reducer `previewColor`), `.color-input`, and top-right ramp positioning CSS.
+- **Unified modal** (`ColorEditorDialog.tsx`, replacing `ShadeRampDialog.tsx`): native `<dialog>` titled **Edit color** with live draft chip/preview, editable hex field (`#RGB`/`#RRGGBB` live updates, Enter normalization, inline invalid error, blur revert), **Reset**, 50–900 shade/tint grid, RGB/HSV channel editor, clipboard status region, and footer with Copy full ramp / Cancel / Apply color.
+- **Ramp behavior:** `buildRamp(swatch.hex)` stays anchored to the original swatch color for the dialog session (tested while editing HSV), even though step selection loads a color into the draft. Each colored step is a selectable button (`Select step N color #RRGGBB`, `aria-pressed` + selected check/ring) with a separate Copy button (inline check + status), and Copy full ramp copies the original ten step/hex lines.
+- **Direct RGB/HSV editing:** pure `rgbToHsv`/`hsvToHex` helpers added to `src/lib/color.ts` with validation/clamping tests. The dialog has roving RGB/HSV tabs (arrow/Home/End keys) and three channel rows, each pairing a labeled range slider with an editable number field (`Red value`, `Hue value`, etc.) and custom gradient tracks: RGB 0–255; HSV hue 0–359°, saturation/value 0–100%. Valid typing updates the draft live; invalid/out-of-range input is marked, clamps on blur/Enter, and supports Arrow/PageUp/PageDown/Home/End stepping. Neutral colors preserve hue/saturation memory so editing through gray/black doesn't reset channels. Everything syncs with preview, hex, other model, and selected ramp step.
+- **Apply/Cancel semantics:** Apply is disabled when the draft equals the swatch color. Explicit Apply calls the normal `setColor` path (one undo snapshot, one durable history entry, URL/storage sync, lock preserved), closes, announces `Applied step N · #RRGGBB` when the draft matches a ramp step or `Applied #RRGGBB` otherwise, and returns focus to the Edit trigger through `focusWithSpaceGuard`. Cancel/Esc/close/backdrop discard local drafts without touching palette/URL/storage/history/undo; copy actions stay clipboard-only. Modal pauses global shortcuts and `useImageImport`, prevents dropped-file navigation, and always uses original colors under color-vision simulation.
+- **Responsive/accessibility layout:** ~860px dialog with two-column ramp (5-column grid) and channel sections above 760px, stacked below; 5-column ramp above 480px, 2 columns at ≤480px; preview/hex/reset and footer wrap for 320px with panel scrolling on short screens. Swatches drop from five to four actions in stacked rows, keeping 34px/32px compact sizing at ≤440px/≤360px.
+- **Tests/docs:** replaced `AppRamps.test.tsx` with `AppColorEditor.test.tsx` (unified open/copy/failure, original-anchored ramp selection/reset, RGB/HSV slider/number/hex/tab sync, neutral hue/sat preservation, clamping/invalid hex/keyboard stepping, color-vision originals, lock-preserving Apply + undo/history/URL/storage/focus, custom toast/no-op, Close/Cancel/Esc/backdrop/shortcut pause, Space-after-close); updated `App.test.tsx`, `AppHistory.test.tsx` (draft/apply history recording), `paletteState.test.ts` (removed native preview action test), `color.test.ts`; README/AGENTS/BACKLOG updated and B-03 marked resolved because the native picker lifecycle no longer exists.
 
 ---
 
@@ -283,16 +288,15 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### B-03 · Handle canceled native color picker sessions
 
-**Priority:** P2 · **Status:** Needs reproduction
+**Priority:** P2 · **Status:** Done (2026-12-19 — obsolete)
 
-- **Risk:** `previewColor` records one snapshot on the first `input` event. In browsers that emit `input` while the OS picker is open and then allow cancel, the preview may stay applied and/or leave an undo snapshot even though the user canceled.
-- **Action:** Audit Chromium, Firefox, and Safari event sequences. Restore the pre-picker color when the picker is canceled (or if the final value equals the start color, drop the no-op snapshot). Add regression tests where the event sequence can be simulated.
+- **Resolved by F-15:** the separate native `<input type="color">` action and its `previewColor`/`commitColorPreview` lifecycle were removed in favor of `ColorEditorDialog`, whose draft stays local until explicit Apply. Cancel/Esc/close/backdrop discards drafts without history, so canceled native picker sessions can no longer leave preview or undo state behind.
 
 ### B-04 · Cross-browser audit and fixes
 
 **Priority:** P2 · **Status:** Planned
 
-- Verify Firefox and Safari (desktop + iOS) for: native color input lifecycle, clipboard fallback (`execCommand`), `color-mix()`, container queries, `backdrop-filter`, `100dvh`/mobile keyboard behavior, popover focus/scroll, and font loading.
+- Verify Firefox and Safari (desktop + iOS) for: color editor slider/number/tab behavior, clipboard fallback (`execCommand`), `color-mix()`, container queries, `backdrop-filter`, `100dvh`/mobile keyboard behavior, popover focus/scroll, and font loading.
 - Fix any issues found and document any browser-specific limitations.
 
 ---

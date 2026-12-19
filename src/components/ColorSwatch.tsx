@@ -8,8 +8,7 @@ import {
   GripVertical,
   Lock,
   LockOpen,
-  Pipette,
-  SunMoon,
+  Pencil,
   Trash2,
 } from 'lucide-react'
 import { PALETTE_LIMITS } from '../config'
@@ -28,11 +27,9 @@ interface ColorSwatchProps {
   isDragging: boolean
   onToggleLock: (id: string) => void
   onColorChange: (id: string, hex: string) => void
-  onColorPreview: (id: string, hex: string, recordHistory: boolean) => void
-  onColorCommit: (id: string, hex: string) => void
   onRemove: (id: string) => void
   onMove: (id: string, delta: -1 | 1) => void
-  onOpenRamp: (id: string, trigger: HTMLButtonElement | null) => void
+  onOpenColorEditor: (id: string, trigger: HTMLButtonElement | null) => void
   onNotify: (message: string) => void
 }
 
@@ -50,11 +47,9 @@ export function ColorSwatch({
   isDragging,
   onToggleLock,
   onColorChange,
-  onColorPreview,
-  onColorCommit,
   onRemove,
   onMove,
-  onOpenRamp,
+  onOpenColorEditor,
   onNotify,
 }: ColorSwatchProps) {
   // Simulation is view-only: the swatch background uses the simulated color
@@ -70,8 +65,6 @@ export function ColorSwatch({
   const hexButtonRef = useRef<HTMLButtonElement>(null)
   const cancelledRef = useRef(false)
   const restoreFocusRef = useRef(false)
-  const pickerRef = useRef<HTMLInputElement>(null)
-  const pickerActiveRef = useRef(false)
 
   // Focus and select the hex field when editing starts; return focus to the
   // hex button when the edit is finished with the keyboard.
@@ -87,46 +80,6 @@ export function ColorSwatch({
       hexButtonRef.current?.focus()
     }
   }, [isEditing])
-
-  // Keep the hidden native picker aligned with the current color.
-  useEffect(() => {
-    const input = pickerRef.current
-    if (input) input.value = swatch.hex.toLowerCase()
-  }, [swatch.hex])
-
-  // Native pickers emit `input` continuously while dragging and `change` when
-  // closed. Preview live, but capture only one undo snapshot per session.
-  useEffect(() => {
-    const input = pickerRef.current
-    if (!input) return
-
-    const handleInput = () => {
-      const hex = normalizeHex(input.value)
-      if (!hex) return
-      const isFirst = !pickerActiveRef.current
-      pickerActiveRef.current = true
-      onColorPreview(swatch.id, hex, isFirst)
-    }
-
-    const handleChange = () => {
-      const hex = normalizeHex(input.value)
-      if (hex) {
-        if (pickerActiveRef.current) {
-          onColorCommit(swatch.id, hex)
-        } else {
-          onColorChange(swatch.id, hex)
-        }
-      }
-      pickerActiveRef.current = false
-    }
-
-    input.addEventListener('input', handleInput)
-    input.addEventListener('change', handleChange)
-    return () => {
-      input.removeEventListener('input', handleInput)
-      input.removeEventListener('change', handleChange)
-    }
-  }, [swatch.id, onColorPreview, onColorChange, onColorCommit])
 
   const startEditing = () => {
     cancelledRef.current = false
@@ -341,28 +294,14 @@ export function ColorSwatch({
 
           <button
             type="button"
-            className="swatch-action"
-            onClick={() => {
-              // Every picker session starts a fresh undo snapshot.
-              pickerActiveRef.current = false
-              pickerRef.current?.click()
-            }}
-            aria-label={`Open color picker for ${swatch.hex}`}
-            title="Open color picker"
-          >
-            <Pipette size={17} strokeWidth={2.1} aria-hidden="true" />
-          </button>
-
-          <button
-            type="button"
-            className="swatch-action swatch__ramp-trigger"
-            data-ramp-trigger={swatch.id}
-            onClick={(event) => onOpenRamp(swatch.id, event.currentTarget)}
-            aria-label={`Open shade and tint ramp for ${swatch.hex}`}
+            className="swatch-action swatch__editor-trigger"
+            data-editor-trigger={swatch.id}
+            onClick={(event) => onOpenColorEditor(swatch.id, event.currentTarget)}
+            aria-label={`Open color editor for ${swatch.hex}`}
             aria-haspopup="dialog"
-            title="Shade & tint ramp"
+            title="Edit color"
           >
-            <SunMoon size={17} strokeWidth={2.1} aria-hidden="true" />
+            <Pencil size={16} strokeWidth={2.1} aria-hidden="true" />
           </button>
 
           <button
@@ -380,15 +319,6 @@ export function ColorSwatch({
             <Trash2 size={16} strokeWidth={2.1} aria-hidden="true" />
           </button>
         </div>
-
-        <input
-          ref={pickerRef}
-          className="color-input"
-          type="color"
-          aria-hidden="true"
-          tabIndex={-1}
-          defaultValue={swatch.hex.toLowerCase()}
-        />
       </div>
     </div>
   )

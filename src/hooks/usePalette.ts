@@ -52,7 +52,7 @@ export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFEREN
   )
 
   // Event handlers read the latest state through a ref so callbacks stay
-  // referentially stable (important for the native color picker listeners).
+  // referentially stable for memoized children.
   const latestRef = useRef({ swatches, settings })
   useEffect(() => {
     latestRef.current = { swatches, settings }
@@ -231,37 +231,6 @@ export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFEREN
     [recordHistory],
   )
 
-  /** Live update from the native color picker; records a single undo entry. */
-  const previewColor = useCallback((id: string, hex: string, recordHistoryFlag: boolean) => {
-    const normalized = normalizeHex(hex)
-    if (normalized) {
-      dispatch({ type: 'previewColor', id, hex: normalized, recordHistory: recordHistoryFlag })
-    }
-  }, [])
-
-  /**
-   * Finalizes a native color-picker session: the undo snapshot was already
-   * recorded on the first preview input, so here we only record the final
-   * palette in durable history once.
-   */
-  const commitColorPreview = useCallback(
-    (id: string, hex: string) => {
-      const normalized = normalizeHex(hex)
-      if (!normalized) return
-      const latest = latestRef.current
-      const target = latest.swatches.find((swatch) => swatch.id === id)
-      if (!target) return
-      const nextColors = latest.swatches.map((swatch) =>
-        swatch.id === id ? normalized : swatch.hex,
-      )
-      if (target.hex !== normalized) {
-        dispatch({ type: 'previewColor', id, hex: normalized, recordHistory: false })
-      }
-      recordHistory(nextColors, latest.settings)
-    },
-    [recordHistory],
-  )
-
   /**
    * Commits a full adjustment session as one undo entry. Locked swatches stay
    * untouched, and an adjustment that changes nothing returns false so no
@@ -404,8 +373,6 @@ export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFEREN
     removeColor,
     toggleLock,
     setColor,
-    previewColor,
-    commitColorPreview,
     applyAdjustments,
     reorderSwatches,
     restoreHistory,

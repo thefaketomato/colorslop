@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -278,7 +278,7 @@ describe('adding and removing colors', () => {
   })
 })
 
-describe('hex editing and native picker', () => {
+describe('hex editing', () => {
   it('edits a hex value, normalizes shorthand, and can undo it', async () => {
     const user = userEvent.setup()
     renderWithPalette(3)
@@ -356,29 +356,6 @@ describe('hex editing and native picker', () => {
     expect(getHexes()).toEqual(original)
   })
 
-  it('previews native picker changes live and records a single undo step', async () => {
-    const user = userEvent.setup()
-    renderWithPalette(3)
-
-    const firstSwatch = getSwatches()[0]
-    const picker = firstSwatch.querySelector('input[type="color"]') as HTMLInputElement
-    expect(picker).not.toBeNull()
-
-    picker.value = '#123456'
-    fireEvent.input(picker)
-    expect(getHexes()[0]).toBe('#123456')
-
-    picker.value = '#654321'
-    fireEvent.input(picker)
-    fireEvent.change(picker)
-    expect(getHexes()[0]).toBe('#654321')
-
-    expect(getUrlPalette()?.split('-')[0]).toBe('654321')
-
-    await user.click(screen.getByRole('button', { name: 'Undo last change' }))
-    expect(getHexes()[0]).toBe('#FF0000')
-    expect(screen.getByRole('button', { name: 'Undo last change' })).toBeDisabled()
-  })
 })
 
 describe('clipboard actions', () => {

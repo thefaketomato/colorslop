@@ -180,7 +180,7 @@ describe('palette history sidebar', () => {
     expect(within(findArticle(afterAdd)).getByText('Current')).toBeInTheDocument()
   })
 
-  it('records completed hex and native-picker edits but not previews or no-op edits', async () => {
+  it('records completed hex and color-editor edits but not canceled or no-op edits', async () => {
     const user = userEvent.setup()
     renderWithPalette(3)
     await user.click(getHistoryTrigger())
@@ -203,33 +203,40 @@ describe('palette history sidebar', () => {
     await user.keyboard('{Enter}')
     expect(getHistoryArticles()).toHaveLength(1)
 
-    // Native picker preview input updates the palette but does not record.
-    const picker = document.querySelector(
-      '.swatch input[type="color"]',
-    ) as HTMLInputElement
-    picker.value = '#123456'
-    fireEvent.input(picker)
-    expect(getHexes()[0]).toBe('#123456')
-    expect(getHistoryArticles()).toHaveLength(1)
-    picker.value = '#654321'
-    fireEvent.input(picker)
-    expect(getHexes()[0]).toBe('#654321')
+    // Draft edits in the color editor are not recorded until Apply.
+    await user.click(screen.getByRole('button', { name: 'Open color editor for #AABBCC' }))
+    const dialog = screen.getByRole('dialog', { name: 'Edit color' })
+    const hexField = within(dialog).getByRole('textbox', { name: 'Hex' })
+    await user.clear(hexField)
+    await user.type(hexField, '#654321{Enter}')
+    expect(getHexes()[0]).toBe('#AABBCC')
     expect(getHistoryArticles()).toHaveLength(1)
 
-    // The change event commits exactly one history entry for the final palette.
-    fireEvent.change(picker)
-    const afterNative = getHexes()
-    expect(afterNative[0]).toBe('#654321')
+    // Cancel discards the draft without recording.
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(getHexes()[0]).toBe('#AABBCC')
+    expect(getHistoryArticles()).toHaveLength(1)
+
+    // Applying the editor commits exactly one history entry for the final palette.
+    await user.click(screen.getByRole('button', { name: 'Open color editor for #AABBCC' }))
+    const reopenDialog = screen.getByRole('dialog', { name: 'Edit color' })
+    const reopenHex = within(reopenDialog).getByRole('textbox', { name: 'Hex' })
+    await user.clear(reopenHex)
+    await user.type(reopenHex, '#654321{Enter}')
+    await user.click(within(reopenDialog).getByRole('button', { name: 'Apply color' }))
+    const afterEditor = getHexes()
+    expect(afterEditor[0]).toBe('#654321')
     expect(getHistoryArticles()).toHaveLength(2)
     expect(
-      within(getHistoryArticles()[0]).getByText(afterNative.join(' ')),
+      within(getHistoryArticles()[0]).getByText(afterEditor.join(' ')),
     ).toBeInTheDocument()
     expect(within(getHistoryArticles()[0]).getByText('Current')).toBeInTheDocument()
     expect(
       within(getHistoryArticles()[0]).getByRole('button', { name: /^Select palette from/ }),
     ).toBeDisabled()
 
-    // Undo still reverts the native-picker session with one step.
+    // Undo still reverts the editor session with one step.
     await user.click(screen.getByRole('button', { name: 'Undo last change' }))
     expect(getHexes()).toEqual(afterHexEdit)
     expect(getHistoryArticles()).toHaveLength(2)

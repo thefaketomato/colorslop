@@ -258,18 +258,6 @@ describe('paletteReducer', () => {
     expect(paletteReducer(updated, { type: 'setColor', id: 'missing', hex: '#000000' })).toBe(updated)
   })
 
-  it('previews picker colors with a single history snapshot', () => {
-    const state = stateFrom(fixedSwatches(['#FF0000', '#00FF00']))
-    const id = state.swatches[0].id
-    const first = paletteReducer(state, { type: 'previewColor', id, hex: '#111111', recordHistory: true })
-    const second = paletteReducer(first, { type: 'previewColor', id, hex: '#222222', recordHistory: false })
-    const third = paletteReducer(second, { type: 'previewColor', id, hex: '#333333', recordHistory: false })
-
-    expect(third.swatches[0].hex).toBe('#333333')
-    expect(third.history).toHaveLength(1)
-    expect(third.history[0].swatches[0].hex).toBe('#FF0000')
-  })
-
   it('keeps lock changes through undo and never records lock toggles as history', () => {
     let state = stateFrom(fixedSwatches(PALETTE, [true, false, false, false, false]))
     state = paletteReducer(state, { type: 'toggleLock', id: state.swatches[1].id })
