@@ -45,6 +45,8 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [B-04](#b-04--cross-browser-audit-and-fixes) | Bug | P2 | Planned | Cross-browser audit and fixes |
 | [Q-01](#q-01--browser-based-layout-and-interaction-smoke-suite) | Quality | P2 | Planned | Browser-based layout and interaction smoke suite |
 | [Q-02](#q-02--centralized-versioned-storage-migrations) | Quality | P2 | Planned | Centralized versioned storage migrations |
+| [F-14](#f-14--pick-a-new-name-for-the-app) | Feature | P3 | Exploring | Pick a new name for the app |
+| [F-14](#f-14--pick-a-new-name-for-the-app) | Feature | P3 | Exploring | Pick a new name for the app |
 
 ---
 
@@ -217,6 +219,14 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 - Advanced control to choose which chromatic swatch anchors explicit harmonies (currently the first chromatic locked swatch) or to preview anchors when none are locked.
 - Could help when multiple locks conflict with the chosen scheme; needs clear UX in picker/palette and tests for anchor selection with Auto scoring.
+
+### F-14 · Pick a new name for the app
+
+**Priority:** P3 · **Status:** Exploring
+
+- Brainstorm and choose a new app name (currently **Hueshift**) with a distinct wordmark/mark if desired.
+- Once chosen, replace all "Hueshift" references: visible brand/title/README/badges, page `<title>` and meta/description, PWA/manifest/favicon text if applicable, error/aria strings, and tests expecting the old name.
+- Decide how existing local data keys behave on rename (`hueshift.palette.v1`, `hueshift.history.v1`): keep the legacy keys for backward-compatible data, or add a migration from the old keys.
 
 ---
 
