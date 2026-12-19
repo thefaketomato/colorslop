@@ -767,6 +767,11 @@ describe('responsive layout', () => {
       expect(document.querySelector('.picker-row')).not.toBeNull()
       expect(document.querySelectorAll('.picker-row .style-picker')).toHaveLength(3)
       expect(document.querySelectorAll('.toolbar .style-picker')).toHaveLength(0)
+      expect(document.querySelector('.btn--generate .btn__kbd')).toHaveTextContent('Space')
+      expect(screen.getByRole('button', { name: 'Generate' })).toHaveAttribute(
+        'aria-keyshortcuts',
+        'Space',
+      )
 
       act(() => {
         window.innerWidth = 1200
@@ -774,9 +779,14 @@ describe('responsive layout', () => {
       })
       expect(app).toHaveClass('app--columns')
       expect(palette).toHaveClass('palette--columns')
-      expect(document.querySelector('.shortcut-hint')).toHaveTextContent('to generate')
+      expect(document.querySelector('.shortcut-hint')).toBeNull()
       expect(document.querySelector('.picker-row')).toBeNull()
       expect(document.querySelectorAll('.toolbar .style-picker')).toHaveLength(3)
+      expect(screen.getByRole('button', { name: 'Generate' })).toHaveAttribute(
+        'title',
+        'Generate a new palette (Space)',
+      )
+      expect(document.querySelector('.btn--generate .btn__kbd')).toHaveTextContent('Space')
     } finally {
       Object.defineProperty(window, 'innerWidth', {
         configurable: true,

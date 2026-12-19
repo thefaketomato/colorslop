@@ -33,39 +33,46 @@
 /* -------------------------------------------------------------------------- */
 
 .topbar {
-  position: absolute;
-  inset: 16px 18px auto 18px;
+  position: relative;
   z-index: 40;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  pointer-events: none;
+  gap: 8px;
+  width: 100%;
+  flex: 0 0 auto;
+  padding: 9px 14px;
+  background: #0c0c10;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
   user-select: none;
-}
-
-.topbar > * {
-  pointer-events: auto;
 }
 
 .brand,
 .toolbar {
   display: flex;
   align-items: center;
-  height: 46px;
-  background: var(--glass);
-  border: 1px solid var(--glass-border);
-  border-radius: 999px;
-  box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  backdrop-filter: blur(18px) saturate(150%);
+  height: 42px;
 }
 
 .brand {
+  grid-column: 1;
+  justify-self: start;
   gap: 9px;
-  flex-shrink: 0;
-  padding: 0 16px 0 14px;
+  min-width: 0;
+  padding: 0 4px;
   color: #fff;
+}
+
+.brand__name {
+  white-space: nowrap;
+}
+
+.toolbar {
+  grid-column: 2;
+  justify-self: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .brand__mark {
@@ -116,11 +123,6 @@
   line-height: 1;
 }
 
-.toolbar {
-  gap: 2px;
-  padding: 5px;
-}
-
 .toolbar__divider {
   width: 1px;
   height: 20px;
@@ -132,6 +134,7 @@
 .btn {
   appearance: none;
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   gap: 7px;
@@ -180,7 +183,8 @@
 }
 
 .btn--generate {
-  padding: 0 15px 0 12px;
+  gap: 7px;
+  padding: 0 9px 0 12px;
   background: #fff;
   color: #111114;
   font-weight: 720;
@@ -189,6 +193,24 @@
 .btn--generate:hover:not(:disabled) {
   background: #f1f1f3;
   color: #111114;
+}
+
+.btn__kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 21px;
+  padding: 0 6px;
+  border: 1px solid rgba(17, 17, 20, 0.13);
+  border-radius: 6px;
+  background: rgba(17, 17, 20, 0.07);
+  color: rgba(17, 17, 20, 0.72);
+  font-family: var(--font-sans);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  box-shadow: 0 1px 0 rgba(17, 17, 20, 0.08);
 }
 
 .btn--icon,
@@ -300,6 +322,14 @@
   border: 2px solid transparent;
   border-radius: 999px;
   background-clip: padding-box;
+}
+
+/* The centered full-width toolbar places the harmony trigger closer to the
+   left edge than the pill did; align its popover to the trigger's left edge so
+   it stays within the viewport on narrower desktop stages. */
+.style-picker--harmony .style-picker__popover {
+  right: auto;
+  left: 0;
 }
 
 .style-picker__header {
@@ -427,15 +457,24 @@
 
 /* Second-row picker chips on phone-sized layouts */
 .topbar--compact-pickers {
-  flex-wrap: wrap;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
   row-gap: 8px;
+}
+
+.topbar--compact-pickers .brand {
+  display: none;
+}
+
+.topbar--compact-pickers .toolbar,
+.topbar--compact-pickers .picker-row {
+  grid-column: 1;
 }
 
 .picker-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  flex: 1 0 100%;
   width: 100%;
 }
 
@@ -536,33 +575,6 @@
 .picker-row .style-picker__glyph svg {
   width: 22px;
   height: 22px;
-}
-
-.app--stacked .topbar {
-  position: relative;
-  inset: auto;
-  flex: 0 0 auto;
-  padding: 10px 14px;
-  background: #0c0c10;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-  pointer-events: auto;
-}
-
-.app--stacked .brand,
-.app--stacked .toolbar {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-.app--stacked .brand {
-  padding: 0 4px;
-}
-
-.app--stacked .toolbar {
-  padding: 0;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1088,19 +1100,20 @@
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Shortcut hint, color vision banner, and toast                             */
+/*  Color vision banner and toast                                             */
 /* -------------------------------------------------------------------------- */
 
 .vision-banner {
-  position: absolute;
-  top: 74px;
-  left: 50%;
+  position: relative;
   z-index: 35;
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
+  align-self: center;
   gap: 10px;
-  width: max-content;
+  width: auto;
   max-width: calc(100% - 24px);
+  margin: 10px 12px 0;
   padding: 8px 10px 8px 12px;
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 16px;
@@ -1112,7 +1125,6 @@
   backdrop-filter: blur(18px) saturate(140%);
   color: #fff;
   font-family: var(--font-sans);
-  transform: translateX(-50%);
 }
 
 .vision-banner__icon {
@@ -1185,73 +1197,6 @@
 .vision-banner__exit:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
-}
-
-.app--stacked .vision-banner {
-  position: relative;
-  top: auto;
-  left: auto;
-  flex: 0 0 auto;
-  align-self: center;
-  width: auto;
-  max-width: calc(100% - 24px);
-  margin: 10px 12px 0;
-  transform: none;
-}
-
-.shortcut-hint {
-  position: absolute;
-  left: 50%;
-  bottom: 16px;
-  z-index: 30;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: calc(100vw - 24px);
-  height: 36px;
-  padding: 0 14px;
-  border: 1px solid var(--glass-border);
-  border-radius: 999px;
-  background: var(--glass);
-  box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  backdrop-filter: blur(18px) saturate(150%);
-  color: rgba(255, 255, 255, 0.82);
-  font-family: var(--font-sans);
-  font-size: 0.78rem;
-  font-weight: 520;
-  letter-spacing: -0.005em;
-  white-space: nowrap;
-  pointer-events: none;
-  user-select: none;
-  transform: translateX(-50%);
-  transition:
-    opacity 180ms ease,
-    transform 200ms var(--ease-out);
-}
-
-.shortcut-hint--hidden {
-  opacity: 0;
-  transform: translate(-50%, 6px);
-}
-
-.shortcut-hint kbd {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 6px;
-  background: #fff;
-  color: #111114;
-  font-family: var(--font-sans);
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
-}
-
-.shortcut-hint svg {
-  flex-shrink: 0;
 }
 
 .toast-region {
@@ -4561,35 +4506,37 @@
   }
 }
 
-@container stage (max-width: 700px) {
+@container stage (max-width: 1099px) {
   .brand__name {
     display: none;
   }
 }
 
-@container stage (min-width: 561px) and (max-width: 590px) {
-  .app--stacked .brand {
+@container stage (max-width: 700px) {
+  .brand {
     display: none;
   }
+}
 
-  .app--stacked .topbar {
-    justify-content: center;
+@container stage (max-width: 650px) {
+  .btn__kbd {
+    display: none;
   }
 }
 
 @container stage (max-width: 470px) {
-  .app--columns .topbar {
-    inset: 10px 12px auto 12px;
+  .topbar {
     gap: 8px;
+    padding: 8px 12px;
   }
 
-  .app--stacked .topbar {
-    padding: 10px 12px;
+  .brand,
+  .toolbar {
+    height: 40px;
   }
 
   .brand {
-    height: 44px;
-    padding: 0 9px;
+    padding: 0 2px;
   }
 
   .brand__name {
@@ -4602,8 +4549,6 @@
   }
 
   .toolbar {
-    height: 44px;
-    padding: 4px;
     gap: 1px;
   }
 
@@ -4617,7 +4562,6 @@
 
   .btn--generate {
     gap: 6px;
-    padding: 0 12px 0 10px;
     font-size: 0.82rem;
   }
 
@@ -4692,16 +4636,6 @@
   }
 }
 
-@container stage (max-width: 420px) {
-  .topbar--compact-pickers {
-    justify-content: center;
-  }
-
-  .topbar--compact-pickers .brand {
-    display: none;
-  }
-}
-
 @container stage (max-width: 500px) {
   .btn--generate {
     width: 34px;
@@ -4709,7 +4643,8 @@
     gap: 0;
   }
 
-  .btn--generate span {
+  .btn__generate-label,
+  .btn__kbd {
     display: none;
   }
 }

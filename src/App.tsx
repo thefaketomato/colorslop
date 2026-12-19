@@ -7,7 +7,6 @@ import {
   History as HistoryIcon,
   ImagePlus,
   Link as LinkIcon,
-  Lock,
   Plus,
   SlidersHorizontal,
   Star,
@@ -640,12 +639,19 @@ function App() {
       type="button"
       className="btn btn--generate"
       onClick={handleGenerate}
-      title="Generate a new palette (Space)"
+      title={
+        allLocked
+          ? 'All colors are locked — unlock one to generate'
+          : 'Generate a new palette (Space)'
+      }
       aria-label="Generate"
       aria-keyshortcuts="Space"
     >
       <Dices size={17} strokeWidth={2.3} aria-hidden="true" />
-      <span>Generate</span>
+      <span className="btn__generate-label">Generate</span>
+      <kbd className="btn__kbd" aria-hidden="true">
+        Space
+      </kbd>
     </button>
   )
 
@@ -786,25 +792,6 @@ function App() {
         onOpenRamp={handleOpenRamp}
         onNotify={notify}
       />
-
-        {!stacked && (
-          <div
-            className={`shortcut-hint${toast ? ' shortcut-hint--hidden' : ''}`}
-            aria-hidden="true"
-          >
-            {allLocked ? (
-              <>
-                <Lock size={13} strokeWidth={2.3} />
-                <span>All colors locked — unlock one to generate</span>
-              </>
-            ) : (
-              <>
-                <kbd>Space</kbd>
-                <span>to generate</span>
-              </>
-            )}
-          </div>
-        )}
       </div>
 
       {insightsOpen && (
