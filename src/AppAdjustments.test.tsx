@@ -101,7 +101,8 @@ describe('palette adjustments sidebar', () => {
     expect(brightness).toHaveAttribute('max', '100')
     expect(temperature).toHaveAttribute('min', '-100')
     expect(hue).toHaveValue('0')
-    expect(within(panel).getByText('0°')).toBeInTheDocument()
+    const hueValue = within(panel).getByRole('spinbutton', { name: 'Hue value' })
+    expect(hueValue).toHaveValue(0)
     expect(within(panel).getByRole('button', { name: 'Reset' })).toBeDisabled()
     expect(within(panel).getByRole('button', { name: 'Apply' })).toBeDisabled()
     expect(within(panel).getByRole('button', { name: 'Cancel' })).toBeEnabled()
@@ -109,7 +110,7 @@ describe('palette adjustments sidebar', () => {
     // Live preview only: palette changes, but URL/storage/undo do not.
     fireEvent.change(hue, { target: { value: '60' } })
     expect(hue).toHaveValue('60')
-    expect(within(panel).getByText('+60°')).toBeInTheDocument()
+    expect(hueValue).toHaveValue(60)
     const previewOne = getHexes()
     expect(previewOne).toEqual(adjustPalette(original, offsets({ hue: 60 })))
     expect(previewOne).not.toEqual(original)
@@ -184,10 +185,10 @@ describe('palette adjustments sidebar', () => {
     expect(hue).toHaveValue('2')
     await user.keyboard('{End}')
     expect(hue).toHaveValue('180')
-    expect(within(panel).getByText('+180°')).toBeInTheDocument()
+    expect(within(panel).getByRole('spinbutton', { name: 'Hue value' })).toHaveValue(180)
     await user.keyboard('{Home}')
     expect(hue).toHaveValue('-180')
-    expect(within(panel).getByText('-180°')).toBeInTheDocument()
+    expect(within(panel).getByRole('spinbutton', { name: 'Hue value' })).toHaveValue(-180)
     await user.keyboard('{ArrowRight}')
     expect(hue).toHaveValue('-179')
     expect(getHexes()).toEqual(adjustPalette(original, offsets({ hue: -179 })))
@@ -285,6 +286,7 @@ describe('palette adjustments sidebar', () => {
     expect(within(panel).getByText(/All colors are locked\. Unlock a color/)).toBeInTheDocument()
     for (const name of ['Hue', 'Saturation', 'Brightness', 'Temperature']) {
       expect(within(panel).getByRole('slider', { name })).toBeDisabled()
+      expect(within(panel).getByRole('spinbutton', { name: `${name} value` })).toBeDisabled()
     }
     expect(within(panel).getByRole('button', { name: 'Reset' })).toBeDisabled()
     expect(within(panel).getByRole('button', { name: 'Apply' })).toBeDisabled()
@@ -294,6 +296,101 @@ describe('palette adjustments sidebar', () => {
     await user.click(within(panel).getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('complementary', { name: 'Palette adjustments' })).toBeNull()
     expect(getHexes()).toEqual(original)
+  })
+
+  it('accepts exact typed numeric values with clamping, blur reset, arrows, slider sync, and Reset/Apply sync', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(3)
+    const storageBefore = window.localStorage.getItem(STORAGE_KEY)
+    const searchBefore = window.location.search
+
+    await user.click(getAdjustmentsTrigger())
+    const panel = getAdjustmentsPanel()
+    const hueSlider = within(panel).getByRole('slider', { name: 'Hue' })
+    const saturationSlider = within(panel).getByRole('slider', { name: 'Saturation' })
+    const brightnessSlider = within(panel).getByRole('slider', { name: 'Brightness' })
+    const temperatureSlider = within(panel).getByRole('slider', { name: 'Temperature' })
+    const hueValue = within(panel).getByRole('spinbutton', { name: 'Hue value' })
+    const saturationValue = within(panel).getByRole('spinbutton', { name: 'Saturation value' })
+    const brightnessValue = within(panel).getByRole('spinbutton', { name: 'Brightness value' })
+    const temperatureValue = within(panel).getByRole('spinbutton', { name: 'Temperature value' })
+
+    expect(hueValue).toHaveAttribute('type', 'number')
+    expect(hueValue).toHaveAttribute('min', '-180')
+    expect(hueValue).toHaveAttribute('max', '180')
+    expect(hueValue).toHaveAttribute('step', '1')
+    expect(saturationValue).toHaveAttribute('min', '-100')
+    expect(temperatureValue).toHaveAttribute('max', '100')
+
+    // Positive typed value updates slider/palette live, keeping preview-only.
+    hueValue.focus()
+    await user.clear(hueValue)
+    await user.type(hueValue, '45{Enter}')
+    expect(hueValue).toHaveValue(45)
+    expect(hueSlider).toHaveValue('45')
+    expect(hueValue).toHaveFocus()
+    expect(getHexes()).toEqual(adjustPalette(original, offsets({ hue: 45 })))
+    expect(window.location.search).toBe(searchBefore)
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBe(storageBefore)
+
+    // Negative typed values work (including typing the minus sign).
+    temperatureValue.focus()
+    await user.clear(temperatureValue)
+    await user.type(temperatureValue, '-40{Enter}')
+    expect(temperatureValue).toHaveValue(-40)
+    expect(temperatureSlider).toHaveValue('-40')
+    expect(getHexes()).toEqual(adjustPalette(original, offsets({ hue: 45, temperature: -40 })))
+
+    // Out-of-range entries clamp to the control limits on input.
+    brightnessValue.focus()
+    await user.clear(brightnessValue)
+    await user.type(brightnessValue, '999')
+    expect(brightnessValue).toHaveValue(100)
+    expect(brightnessSlider).toHaveValue('100')
+    expect(getHexes()).toEqual(
+      adjustPalette(original, offsets({ hue: 45, temperature: -40, brightness: 100 })),
+    )
+
+    // Clearing and blurring without a valid number restores the current value.
+    await user.clear(temperatureValue)
+    expect(temperatureValue).toHaveValue(null)
+    fireEvent.blur(temperatureValue)
+    expect(temperatureValue).toHaveValue(-40)
+    expect(temperatureSlider).toHaveValue('-40')
+
+    // Spinbutton arrow/Home/End keys move the value and slider together.
+    temperatureValue.focus()
+    await user.keyboard('{ArrowUp}')
+    expect(temperatureValue).toHaveValue(-39)
+    expect(temperatureSlider).toHaveValue('-39')
+    await user.keyboard('{End}')
+    expect(temperatureValue).toHaveValue(100)
+    expect(temperatureSlider).toHaveValue('100')
+    await user.keyboard('{Home}')
+    expect(temperatureValue).toHaveValue(-100)
+    expect(temperatureSlider).toHaveValue('-100')
+
+    // Dragging the range slider keeps the numeric field in sync.
+    fireEvent.change(saturationSlider, { target: { value: '-100' } })
+    expect(saturationValue).toHaveValue(-100)
+    expect(saturationSlider).toHaveValue('-100')
+
+    // Reset and Apply both re-sync numeric inputs to zero.
+    await user.click(within(panel).getByRole('button', { name: 'Reset' }))
+    for (const input of [hueValue, saturationValue, brightnessValue, temperatureValue]) {
+      expect(input).toHaveValue(0)
+    }
+    expect(getHexes()).toEqual(original)
+
+    await user.clear(hueValue)
+    await user.type(hueValue, '30{Enter}')
+    const expected = adjustPalette(original, offsets({ hue: 30 }))
+    expect(getHexes()).toEqual(expected)
+    await user.click(within(panel).getByRole('button', { name: 'Apply' }))
+    expect(hueValue).toHaveValue(0)
+    expect(hueSlider).toHaveValue('0')
+    expect(getHexes()).toEqual(expected)
+    expect(getUrlParam('palette')).toBe(expected.map((hex) => hex.slice(1)).join('-'))
   })
 
   it('docks as the single right sidebar like insights and cancels previews when switching panels', async () => {

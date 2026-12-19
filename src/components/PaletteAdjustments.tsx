@@ -53,11 +53,6 @@ const CONTROLS: readonly AdjustmentControl[] = [
   },
 ]
 
-function formatAdjustmentValue(key: ControlKey, value: number): string {
-  const signed = value > 0 ? `+${value}` : String(value)
-  return key === 'hue' ? `${signed}°` : signed
-}
-
 function adjustmentValueText(key: ControlKey, value: number): string {
   if (key === 'hue') return `${value} degrees`
   if (key === 'temperature') {
@@ -65,6 +60,123 @@ function adjustmentValueText(key: ControlKey, value: number): string {
     return `${value > 0 ? 'warm' : 'cool'} ${Math.abs(value)}`
   }
   return String(value)
+}
+
+interface AdjustmentValueInputProps {
+  id: string
+  controlKey: ControlKey
+  value: number
+  min: number
+  max: number
+  label: string
+  describedBy: string
+  disabled: boolean
+  onChange: (value: number) => void
+}
+
+function clampAdjustmentValue(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, Math.round(value)))
+}
+
+function AdjustmentValueInput({
+  id,
+  controlKey,
+  value,
+  min,
+  max,
+  label,
+  describedBy,
+  disabled,
+  onChange,
+}: AdjustmentValueInputProps) {
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  // Keep the uncontrolled number field in sync with slider/Reset/Apply
+  // changes, without overwriting what the user is actively typing.
+  useEffect(() => {
+    const input = inputRef.current
+    if (!input || document.activeElement === input) return
+    const next = String(value)
+    if (input.value !== next) input.value = next
+  }, [value])
+
+  const commitCurrent = () => {
+    const input = inputRef.current
+    if (!input) return
+    const raw = input.value.trim()
+    const parsed = raw === '' ? Number.NaN : Number(raw)
+    const next = Number.isFinite(parsed)
+      ? clampAdjustmentValue(parsed, min, max)
+      : clampAdjustmentValue(value, min, max)
+    input.value = String(next)
+    if (next !== value) onChange(next)
+  }
+
+  return (
+    <input
+      ref={inputRef}
+      id={id}
+      className="adjustment-control__value-input"
+      type="number"
+      inputMode="numeric"
+      min={min}
+      max={max}
+      step={1}
+      defaultValue={value}
+      disabled={disabled}
+      aria-label={`${label} value`}
+      aria-valuetext={adjustmentValueText(controlKey, value)}
+      aria-describedby={describedBy}
+      title={`Enter exact ${label.toLowerCase()} value (${min} to ${max})`}
+      autoComplete="off"
+      onChange={(event) => {
+        const raw = event.currentTarget.value
+        if (raw.trim() === '') return
+        const parsed = Number(raw)
+        if (!Number.isFinite(parsed)) return
+        const next = clampAdjustmentValue(parsed, min, max)
+        event.currentTarget.value = String(next)
+        if (next !== value) onChange(next)
+      }}
+      onBlur={commitCurrent}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          commitCurrent()
+          return
+        }
+        if (disabled) return
+        const pageStep = Math.max(1, Math.round((max - min) / 10))
+        let next: number | null = null
+        switch (event.key) {
+          case 'ArrowUp':
+            next = value + 1
+            break
+          case 'ArrowDown':
+            next = value - 1
+            break
+          case 'PageUp':
+            next = value + pageStep
+            break
+          case 'PageDown':
+            next = value - pageStep
+            break
+          case 'Home':
+            next = min
+            break
+          case 'End':
+            next = max
+            break
+          default:
+            return
+        }
+        event.preventDefault()
+        const clamped = clampAdjustmentValue(next, min, max)
+        if (inputRef.current) inputRef.current.value = String(clamped)
+        if (clamped !== value) onChange(clamped)
+      }}
+    />
+  )
 }
 
 export function PaletteAdjustments({
@@ -245,13 +357,28 @@ export function PaletteAdjustments({
                   <label htmlFor={inputId} className="adjustment-control__label">
                     {control.label}
                   </label>
-                  <output
-                    id={outputId}
-                    htmlFor={inputId}
-                    className="adjustment-control__value"
+                  <div
+                    className={`adjustment-control__value-field${
+                      control.key === 'hue' ? ' has-unit' : ''
+                    }`}
                   >
-                    {formatAdjustmentValue(control.key, value)}
-                  </output>
+                    <AdjustmentValueInput
+                      id={outputId}
+                      controlKey={control.key}
+                      value={value}
+                      min={limits.min}
+                      max={limits.max}
+                      label={control.label}
+                      describedBy={hintId}
+                      disabled={allLocked}
+                      onChange={(next) => onChange({ ...offsets, [control.key]: next })}
+                    />
+                    {control.key === 'hue' && (
+                      <span className="adjustment-control__unit" aria-hidden="true">
+                        °
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <input
                   id={inputId}

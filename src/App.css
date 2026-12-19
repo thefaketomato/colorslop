@@ -2935,18 +2935,77 @@
   line-height: 1.2;
 }
 
-.adjustment-control__value {
-  min-width: 48px;
-  padding: 3px 8px;
+.adjustment-control__value-field {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 60px;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.adjustment-control__value-field:hover {
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.adjustment-control__value-field:focus-within {
+  border-color: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12);
+}
+
+.adjustment-control__value-input {
+  appearance: textfield;
+  -moz-appearance: textfield;
+  width: 44px;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
   font-family: var(--font-mono);
   font-size: 0.74rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  line-height: 1.25;
+  line-height: 1;
   text-align: center;
+  outline: none;
+  cursor: text;
+}
+
+.adjustment-control__value-input::-webkit-inner-spin-button,
+.adjustment-control__value-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.adjustment-control__value-field.has-unit .adjustment-control__value-input {
+  width: 34px;
+  text-align: right;
+}
+
+.adjustment-control__value-input:disabled {
+  cursor: not-allowed;
+}
+
+.adjustment-control__unit {
+  color: rgba(255, 255, 255, 0.55);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: none;
 }
 
 .adjustment-control__hint {
