@@ -15,6 +15,8 @@ export const STORAGE_KEY = 'hueshift.palette.v1'
 export const HISTORY_STORAGE_KEY = 'hueshift.history.v1'
 export const HISTORY_LIMIT = 50
 export const PALETTE_HISTORY_LIMIT = 100
+export const FAVORITES_STORAGE_KEY = 'hueshift.favorites.v1'
+export const FAVORITES_LIMIT = 200
 
 /** Below this width a column gets too cramped and the palette switches to rows. */
 export const MIN_COLUMN_WIDTH = 66

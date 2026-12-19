@@ -33,7 +33,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [F-05](#f-05--palette-history-viewer) | Feature | P1 | Done | Palette history viewer |
 | [F-06](#f-06--drag-to-reorder-swatches) | Feature | P2 | Done | Drag to reorder swatches |
 | [F-07](#f-07--export-import-and-copy-all) | Feature | P2 | Planned | Export, import, and copy all |
-| [F-08](#f-08--saved--favorite-palettes) | Feature | P2 | Planned | Saved / favorite palettes |
+| [F-08](#f-08--saved--favorite-palettes) | Feature | P2 | Done | Saved / favorite palettes |
 | [F-09](#f-09--shade-and-tint-ramps) | Feature | P2 | Planned | Shade and tint ramps |
 | [F-10](#f-10--redo-stack) | Feature | P2 | Planned | Redo stack |
 | [F-11](#f-11--generation-defaults-and-preferences) | Feature | P3 | Exploring | Generation defaults and preferences |
@@ -45,7 +45,6 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [B-04](#b-04--cross-browser-audit-and-fixes) | Bug | P2 | Planned | Cross-browser audit and fixes |
 | [Q-01](#q-01--browser-based-layout-and-interaction-smoke-suite) | Quality | P2 | Planned | Browser-based layout and interaction smoke suite |
 | [Q-02](#q-02--centralized-versioned-storage-migrations) | Quality | P2 | Planned | Centralized versioned storage migrations |
-| [F-14](#f-14--pick-a-new-name-for-the-app) | Feature | P3 | Exploring | Pick a new name for the app |
 | [F-14](#f-14--pick-a-new-name-for-the-app) | Feature | P3 | Exploring | Pick a new name for the app |
 
 ---
@@ -145,7 +144,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 - **Durable history store** (`src/lib/paletteHistory.ts`): `PaletteHistoryRecord` (id, normalized colors, harmony/mood, epoch timestamp), `recordHistoryEntry`, `deleteHistoryEntry`, `clearHistoryEntries`, `historyRecordMatchesPalette`, timestamp formatters, and versioned `readStoredHistory`/`saveStoredHistory` under separate key `hueshift.history.v1` with snapshot `{ version: 1, entries }`.
   - Newest-first, capped at `PALETTE_HISTORY_LIMIT = 100` with oldest eviction; consecutive duplicates (same colors + settings as newest) are not recorded again; invalid palettes/settings ignored.
   - Storage validation drops malformed entries/duplicate ids/wrong versions, normalizes colors, caps lists; corrupt JSON and quota/access failures are silently tolerated.
-- **Commit-point recording in `usePalette`**: generation, harmony/mood changes that regenerate unlocked colors, completed hex edits, explicit native color-picker commit (new `onColorCommit` path from `ColorSwatch` on `change`; preview `input` events do not record), add/remove color actions, swatch reordering, image extraction apply, and adjustments apply. Lock toggles, intermediate previews, all-locked setting-only changes, undo, and consecutive duplicates are never recorded. History writes persist only on these committed history changes, separate from the in-memory 50-step undo stack.
+- **Commit-point recording in `usePalette`**: generation, harmony/mood changes that regenerate unlocked colors, completed hex edits, explicit native color-picker commit (new `onColorCommit` path from `ColorSwatch` on `change`; preview `input` events do not record), add/remove color actions, swatch reordering, image extraction apply, adjustments apply, and restoring a favorite palette. Lock toggles, intermediate previews, all-locked setting-only changes, undo, and consecutive duplicates are never recorded. History writes persist only on these committed history changes, separate from the in-memory 50-step undo stack.
 - **Restore/undo semantics:** new reducer action `restoreHistory` validates colors/settings, creates fresh unlocked swatches (resetting locks), restores settings, and pushes the previous palette/locks/settings onto the undo stack; hook `restoreHistory(record)` does not record a duplicate entry. URL/storage sync after restore; Undo returns the exact previous palette including snapshot locks and settings. Deleting/clearing entries never touches palette state or undo stack.
 - **Sidebar UI** (`PaletteHistoryPanel.tsx`): empty state; scrollable newest-first list with swatch strip, full hex list, `Harmony · Mood` labels, relative + absolute `<time>` timestamp, Current badge when colors+settings match the live palette, accessible Select button (disabled for Current) and Delete button whose labels include timestamp and hex colors; Selecting keeps the panel open and announces "Palette restored from history".
 - **Clear all with inline confirmation:** footer Clear all reveals `Clear all N saved palettes? This can't be undone.` with Cancel and Clear all confirmation buttons; cancelling leaves entries intact, confirming empties the list and persists the empty snapshot.
@@ -178,11 +177,20 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### F-08 · Saved / favorite palettes
 
-**Priority:** P2 · **Status:** Planned
+**Priority:** P2 · **Status:** Done (2026-12-18)
 
-- Explicitly star/save palettes with optional name and tags; separate storage and UI from F-05 history (history is automatic, favorites are curated).
-- Browse, rename, delete, filter/search; selecting a saved palette restores colors/settings and is undoable.
-- Planned storage approach: localStorage with export/import; cloud sync only if accounts become a goal.
+**Goal:** Curated saved palettes, separate from automatic history.
+
+**Delivered**
+- **Favorites side panel** (`PaletteFavoritesPanel.tsx`) sharing the single right-sidebar slot with insights/adjustments/history: toolbar **star icon** (`Palette favorites`), docking ≥720px / drawer <720px, sticky header/footer, focus panel on open, Esc/close/toggle focus return, stays open across palette activity; switching panels cancels pending adjustment previews.
+- **Explicit save form:** optional Name + comma-separated Tags plus **Save to favorites**. Normalizes colors/tags, dedupes tags case-insensitively, displays empty names as `Untitled palette`, and upserts by colors + harmony/mood so the current palette never duplicates. When the current palette is saved a banner shows `Current palette is saved` with a Remove action; saving/removing/renaming/deleting favorites never changes palette, URL, undo, or history storage.
+- **Curated favorite cards:** name, tags, swatch strip, hex list, `Harmony · Mood`, relative timestamp with absolute tooltip/`<time>`, Current badge, Restore (disabled for current), Rename (inline name/tags editor with Save/Cancel; hides save form while editing), and Delete (accessible label includes name + hex list). Empty state and filtered-empty state with Clear search.
+- **Search/filter:** case-insensitive multi-token search over names, tags (with/without `#`), hex colors, harmony, and mood; footer shows filtered/total counts.
+- **Restore/undo:** restores colors/settings via shared `restorePaletteRecord`, resets locks unlocked, syncs URL/storage, pushes previous palette/settings/locks onto undo stack (single-step Undo restores them), updates Current badges, and records a committed palette state in durable history (consecutive duplicates suppressed).
+- **Pure store + persistence** (`src/lib/favorites.ts`, `useFavorites.ts`): `FavoritePalette` (id, name, tags, colors, harmony/mood, createdAt), save/upsert, update, delete, match, filter, merge, serialize/parse JSON, validation/read/save under separate versioned key `hueshift.favorites.v1` capped at `FAVORITES_LIMIT = 200`. Rejects malformed palettes/settings/entries, normalizes colors/names/tags, drops duplicate ids, tolerates corrupt JSON/quota failures silently.
+- **Export/import:** Export downloads `{ version: 1, entries }` JSON (`hueshift-favorites.json`); Import reads a JSON file, validates/parses, merges newest-first skipping duplicate ids and matching palettes, and notifies via toast. Cloud sync/accounts intentionally deferred as planned.
+- **Toolbar fit:** fourth sidebar trigger added; stage-width breakpoints retuned (icon-only pickers and compact 34px buttons 561–1039px, picker labels ≥1040px, share label ≥1120px, Generate icon-only ≤500px, ≤360px 31–32px controls/gap0/divider margin1, brand wordmark hidden ≤700px, stacked brand hidden 561–590px, compact brand hidden ≤420px), verified collision-free 320–1440px with worst-case picker labels.
+- Covered by `favorites.test.ts` (normalization, save/upsert/conflicts/cap, update/delete/match/filter, import/export/merge, validation, persistence/corruption) and `AppFavorites.test.tsx` (side-panel empty state + save name/tags/current banner/remove/separate storage, search/rename/cancel/delete, restore + locks + undo + durable history + URL/storage, persistence reload/corrupt storage/UI import, sidebar switching/focus/responsive layout); verified in Chromium at 320–1440px including 16-color dense layouts and drawer/docked states.
 
 ### F-09 · Shade and tint ramps
 
@@ -279,7 +287,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 **Priority:** P2 · **Status:** Planned
 
-- F-05, F-08, and F-11 add more persisted state beyond `hueshift.palette.v1`. Introduce a small storage module with schema versions and migration functions before adding those keys.
+- New persisted features beyond the existing `hueshift.palette.v1`, `hueshift.history.v1`, and `hueshift.favorites.v1` keys should introduce a centralized storage module with schema versions and migration functions before adding those keys.
 - Keep backward compatibility with existing v1 snapshots (missing `harmony`/`mood` default to Auto) and cover migrations with tests, including corrupted JSON and quota failures.
 
 ---

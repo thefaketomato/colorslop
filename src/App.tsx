@@ -10,6 +10,7 @@ import {
   Lock,
   Plus,
   SlidersHorizontal,
+  Star,
   Undo2,
 } from 'lucide-react'
 import { ColorVisionBanner } from './components/ColorVisionBanner'
@@ -21,12 +22,17 @@ import {
   PaletteAdjustments,
 } from './components/PaletteAdjustments'
 import {
+  FAVORITES_SIDEBAR_ID,
+  PaletteFavoritesPanel,
+} from './components/PaletteFavoritesPanel'
+import {
   HISTORY_SIDEBAR_ID,
   PaletteHistoryPanel,
 } from './components/PaletteHistoryPanel'
 import { INSIGHTS_SIDEBAR_ID, PaletteInsights } from './components/PaletteInsights'
 import { StylePicker, type PickerKind } from './components/StylePicker'
 import { PALETTE_LIMITS } from './config'
+import { useFavorites } from './hooks/useFavorites'
 import { useImageImport } from './hooks/useImageImport'
 import { usePalette } from './hooks/usePalette'
 import { useTransientFlag } from './hooks/useTransientFlag'
@@ -39,6 +45,7 @@ import {
 } from './lib/adjustments'
 import { copyText } from './lib/clipboard'
 import type { ColorVisionMode } from './lib/colorVision'
+import type { FavoritePalette } from './lib/favorites'
 import { HARMONY_OPTIONS, MOOD_OPTIONS, type HarmonyMode, type MoodMode } from './lib/harmonies'
 import type { PaletteHistoryRecord } from './lib/paletteHistory'
 import {
@@ -61,7 +68,7 @@ interface ExtractRequest {
 }
 
 type OpenPickerKind = PickerKind | 'vision'
-type SidebarKind = 'insights' | 'adjustments' | 'history'
+type SidebarKind = 'insights' | 'adjustments' | 'history' | 'favorites'
 
 const TOAST_DURATION = 2400
 
@@ -89,12 +96,15 @@ function App() {
     reorderSwatches,
     paletteHistory,
     restoreHistory,
+    restoreFavorite,
     deleteHistoryEntry,
     clearHistory,
     setHarmony,
     setMood,
     undo,
   } = usePalette()
+  const { favorites, saveFavorite, updateFavorite, deleteFavorite, importFavorites } =
+    useFavorites()
 
   const allLocked = swatches.every((swatch) => swatch.locked)
   const unlockedCount = swatches.reduce((count, swatch) => count + (swatch.locked ? 0 : 1), 0)
@@ -103,6 +113,7 @@ function App() {
   const insightsOpen = openSidebar === 'insights'
   const adjustmentsOpen = openSidebar === 'adjustments'
   const historyOpen = openSidebar === 'history'
+  const favoritesOpen = openSidebar === 'favorites'
   const [adjustmentOffsets, setAdjustmentOffsets] = useState<AdjustmentOffsets>(ZERO_ADJUSTMENTS)
   // View-only color vision simulation; intentionally UI state only (not
   // persisted, shared, or part of palette undo history).
@@ -137,6 +148,7 @@ function App() {
   const insightsTriggerRef = useRef<HTMLButtonElement>(null)
   const adjustmentsTriggerRef = useRef<HTMLButtonElement>(null)
   const historyTriggerRef = useRef<HTMLButtonElement>(null)
+  const favoritesTriggerRef = useRef<HTMLButtonElement>(null)
   const wasExtractOpenRef = useRef(false)
 
   const appStyle = { '--sidebar-width': `${sidebarWidth}px` } as CSSProperties
@@ -197,6 +209,14 @@ function App() {
   const closeHistory = useCallback(() => {
     resetAdjustments()
     setOpenSidebar((current) => (current === 'history' ? null : current))
+  }, [resetAdjustments])
+  const toggleFavorites = useCallback(() => {
+    resetAdjustments()
+    setOpenSidebar((current) => (current === 'favorites' ? null : 'favorites'))
+  }, [resetAdjustments])
+  const closeFavorites = useCallback(() => {
+    resetAdjustments()
+    setOpenSidebar((current) => (current === 'favorites' ? null : current))
   }, [resetAdjustments])
 
   const handleAdjustmentChange = useCallback((next: AdjustmentOffsets) => {
@@ -285,6 +305,51 @@ function App() {
       if (restoreHistory(record)) notify('Palette restored from history')
     },
     [notify, restoreHistory],
+  )
+
+  const handleSaveFavorite = useCallback(
+    (input: { name: string; tags: string }) => {
+      saveFavorite({
+        colors: swatches.map((swatch) => swatch.hex),
+        harmony: settings.harmony,
+        mood: settings.mood,
+        name: input.name,
+        tags: input.tags,
+      })
+      notify('Saved to favorites')
+    },
+    [notify, saveFavorite, settings.harmony, settings.mood, swatches],
+  )
+
+  const handleUpdateFavorite = useCallback(
+    (id: string, patch: { name: string; tags: string }) => {
+      updateFavorite(id, patch)
+      notify('Favorite updated')
+    },
+    [notify, updateFavorite],
+  )
+
+  const handleDeleteFavorite = useCallback(
+    (id: string) => {
+      deleteFavorite(id)
+      notify('Favorite removed')
+    },
+    [deleteFavorite, notify],
+  )
+
+  const handleRestoreFavorite = useCallback(
+    (favorite: FavoritePalette) => {
+      resetAdjustments()
+      if (restoreFavorite(favorite)) notify('Palette restored from favorites')
+    },
+    [notify, resetAdjustments, restoreFavorite],
+  )
+
+  const handleImportFavorites = useCallback(
+    (entries: FavoritePalette[]) => {
+      importFavorites(entries)
+    },
+    [importFavorites],
   )
 
   const handleHarmonySelect = useCallback(
@@ -485,12 +550,27 @@ function App() {
       type="button"
       className="btn btn--icon history-trigger"
       aria-label="Palette history"
-      title="Palette history — saved palettes"
+      title="Palette history — recent palettes"
       aria-expanded={historyOpen}
       aria-controls={historyOpen ? HISTORY_SIDEBAR_ID : undefined}
       onClick={toggleHistory}
     >
       <HistoryIcon size={18} strokeWidth={2.1} aria-hidden="true" />
+    </button>
+  )
+
+  const favoritesButton = (
+    <button
+      ref={favoritesTriggerRef}
+      type="button"
+      className="btn btn--icon favorites-trigger"
+      aria-label="Palette favorites"
+      title="Palette favorites — curated palettes"
+      aria-expanded={favoritesOpen}
+      aria-controls={favoritesOpen ? FAVORITES_SIDEBAR_ID : undefined}
+      onClick={toggleFavorites}
+    >
+      <Star size={18} strokeWidth={2.1} aria-hidden="true" />
     </button>
   )
 
@@ -582,7 +662,7 @@ function App() {
 
   return (
     <div
-      className={`app ${stacked ? 'app--stacked' : 'app--columns'}${insightsOpen ? ' app--insights-open' : ''}${adjustmentsOpen ? ' app--adjustments-open' : ''}${historyOpen ? ' app--history-open' : ''}`}
+      className={`app ${stacked ? 'app--stacked' : 'app--columns'}${insightsOpen ? ' app--insights-open' : ''}${adjustmentsOpen ? ' app--adjustments-open' : ''}${historyOpen ? ' app--history-open' : ''}${favoritesOpen ? ' app--favorites-open' : ''}`}
       data-count={swatches.length}
       style={appStyle}
       onClickCapture={handleClickCapture}
@@ -609,6 +689,7 @@ function App() {
               <span className="toolbar__divider" aria-hidden="true" />
               {addButton}
               {extractButton}
+              {favoritesButton}
               {historyButton}
               {adjustmentsButton}
               {insightsButton}
@@ -631,6 +712,7 @@ function App() {
             {addButton}
             {extractButton}
             {visionPicker}
+            {favoritesButton}
             {historyButton}
             {adjustmentsButton}
             {insightsButton}
@@ -712,6 +794,22 @@ function App() {
           onClearHistory={clearHistory}
           onClose={closeHistory}
           triggerRef={historyTriggerRef}
+        />
+      )}
+
+      {favoritesOpen && (
+        <PaletteFavoritesPanel
+          favorites={favorites}
+          colors={swatches.map((swatch) => swatch.hex)}
+          settings={settings}
+          onSave={handleSaveFavorite}
+          onUpdate={handleUpdateFavorite}
+          onDelete={handleDeleteFavorite}
+          onRestore={handleRestoreFavorite}
+          onImport={handleImportFavorites}
+          onClose={closeFavorites}
+          onNotify={notify}
+          triggerRef={favoritesTriggerRef}
         />
       )}
 

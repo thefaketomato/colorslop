@@ -15,6 +15,7 @@ A fast, keyboard-friendly color palette generator inspired by [coolors.co](https
 - **Color vision preview**: an eye-icon toolbar picker simulates the whole palette with protanopia, deuteranopia, tritanopia, or achromatopsia (complete, Machado et al. 2009 linear-sRGB matrices; luminance grayscale). It is view-only: swatch backgrounds and their adaptive ink change in real time while hex labels, copying, locks, undo, storage, and URLs stay original. A persistent banner names the active mode, notes that simulation is an approximation (not a medical diagnostic), and offers one-click exit.
 - **Palette adjustments**: a docked right sidebar (like Palette insights) with Hue, Saturation, Brightness, and Temperature sliders plus numeric readouts. Unlocked colors preview live in OKLCH with one undo entry on Apply; locked colors stay untouched, Reset/Cancel discard previews without history, and URL/storage only sync committed values.
 - **Palette history**: a durable local list (newest first, up to 100 entries) of committed palettes, shown in the same right-side sidebar slot. Each entry shows swatch strips, hex codes, harmony/mood labels, relative and absolute timestamps, and a Current badge; restore any entry with undo support, delete individual entries, or clear all with confirmation.
+- **Palette favorites**: a curated list in the same right-side sidebar slot, saved explicitly with optional names and comma-separated tags. Browse/search by name, tag, or hex; rename tags/names inline; restore with undo (resets locks); delete; and export/import favorites as JSON. Stored separately from palette history under `hueshift.favorites.v1`.
 - **Reorder swatches**: drag colors with mouse/pen from anywhere on a swatch, or touch/drag from the grip handle, with a live insertion indicator. Per-swatch keyboard controls (Move left/right buttons, arrow keys on the handle, or `Alt+Arrow` inside a swatch) move colors while preserving hex, locks, stable IDs, and focus. Reordering is undoable and syncs URL/storage/history; rounded swatch cards sit in a subtle 6px gutter grid.
 - **Generate** with the button or `Space`. Auto harmony and Auto mood roll a new combination each time.
 - **Edit colors** by clicking a hex label (`#RGB` or `#RRGGBB`) or through the native browser color picker. Changes preview live.
@@ -202,7 +203,7 @@ The **history icon** in the toolbar toggles a docked **Palette history** sidebar
 
 ### Recording and persistence
 
-- **Recorded commit points:** generation (`Generate` or `Space`), harmony/mood changes that regenerate colors, completed hex edits, completed native color-picker sessions, add color, remove color, swatch reordering, image extraction Apply, and palette adjustment Apply.
+- **Recorded commit points:** generation (`Generate` or `Space`), harmony/mood changes that regenerate colors, completed hex edits, completed native color-picker sessions, add color, remove color, swatch reordering, image extraction Apply, palette adjustment Apply, and restoring a favorite palette.
 - **Not recorded:** lock toggles, intermediate native-picker or adjustment previews, all-locked setting-only changes, Undo, and consecutive duplicate palettes/settings (the newest entry is kept without duplicating).
 - Each entry stores normalized colors, harmony/mood settings, an epoch timestamp, and a stable id. Entries are stored newest-first under the separate versioned key `hueshift.history.v1`, capped at **100** entries with oldest eviction. Corrupt JSON, wrong versions, malformed entries, duplicate ids, and quota/storage failures are handled silently; this is completely separate from the in-memory 50-step undo stack.
 - The entry matching the current colors + harmony/mood is marked **Current** (locks are not part of history matching). This updates live as the palette changes and after restore/undo.
@@ -225,6 +226,23 @@ Swatch colors sit as rounded cards (`border-radius: 14px`) in a 6px gap/padded p
 - **State semantics:** reordering dispatches reducer action `reorder` (`fromIndex`, `toIndex`), moving the existing swatch objects so IDs, hex values, lock flags, and swatch component state/focus stay attached. It pushes one undo snapshot, syncs URL and `localStorage` order/locks, records one durable history entry (when the palette order changes), and cancels any pending adjustment preview first. Invalid/no-op indices are ignored.
 - **Responsive:** verified at 2–16 colors from 320–1440px. Narrow 16-color columns stack the reorder pill vertically via the swatch container query (`<=94px` wide); 320px stacked rows reserve left space for the vertical reorder pill and keep hex + all four action buttons inside the rounded card.
 
+## Palette favorites
+
+The **star icon** in the toolbar toggles a docked **Palette favorites** sidebar on the right, sharing the same single right-sidebar slot, docking/drawer behavior, and focus/Esc handling as Palette insights/adjustments/history. Favorites are explicit, curated palettes kept completely separate from the automatic 100-entry palette history and the undo stack, under their own versioned key `hueshift.favorites.v1` (newest first, up to 200 entries). Saving/renaming/deleting favorites never changes the current palette, URL, undo stack, or history storage.
+
+### Saving and editing
+
+- **Save current palette** form with optional **Name** and comma-separated **Tags** inputs plus **Save to favorites**. Colors are normalized, tags are trimmed/deduped case-insensitively, and whitespace-only names show as `Untitled palette`.
+- Saving uses an upsert by colors + harmony/mood: if the current palette is already favorited, the panel shows a "Current palette is saved" banner with a **Remove** action instead of duplicating it. Removing/renaming/deleting leaves the palette active and undo untouched.
+- Each favorite card shows its name (optional), tags, swatch strip, hex list, `Harmony · Mood`, relative timestamp with absolute tooltip/`<time>`, and a **Current** badge when it matches the current palette. Actions: **Restore** (disabled for the current palette), **Rename** (inline edit form for name and tags with Save/Cancel; the save form hides while editing to avoid duplicate inputs), and **Delete** (accessible label includes name and hex list).
+- **Search/filter** input matches case-insensitive, multi-token queries across names, tags (with or without `#`), hex codes, harmony, and mood. Shows filtered counts and a dedicated "No favorites match" state with Clear search.
+
+### Restore, undo, and import/export
+
+- **Restore** uses the same reducer restore path as history: colors and harmony/mood are restored, locks reset to unlocked, URL and `localStorage` sync, and the previous palette/settings/locks are pushed onto the undo stack so one Undo returns to the exact prior state. Restoring a favorite also records a committed palette state in durable history (consecutive duplicates suppressed) and keeps the sidebar open with Current badges updated.
+- **Export** downloads the favorites list as JSON (`{ version: 1, entries }`) named `hueshift-favorites.json`; **Import** reads a JSON file (validating version/entries, normalizing colors/tags, skipping malformed entries, duplicate ids, and duplicate palettes) and merges it newest-first, capped at 200. Corrupt JSON/storage and quota failures are handled silently or with a toast without crashing.
+- **Empty states:** no favorites yet shows guidance; filtered-to-zero shows a clear-search action. The sticky footer shows saved/filtered counts and Export/Import tools.
+
 ## URL format
 
 A palette is encoded as 2–16 six-digit hex colors separated by hyphens. Non-Auto settings are added as `harmony` and `mood` parameters; Auto values are omitted:
@@ -241,7 +259,7 @@ When a valid URL palette is present, its settings take precedence; missing or in
 
 ## Changing defaults
 
-Palette limits, storage keys (including `hueshift.history.v1` and the 100-entry `PALETTE_HISTORY_LIMIT`), undo depth, and layout breakpoints (stacking, compact pickers, and the right-sidebar docking threshold/width bounds) live in [`src/config.ts`](src/config.ts):
+Palette limits, storage keys (including `hueshift.history.v1` and the 100-entry `PALETTE_HISTORY_LIMIT`, plus `hueshift.favorites.v1` and 200-entry `FAVORITES_LIMIT`), undo depth, and layout breakpoints (stacking, compact pickers, and the right-sidebar docking threshold/width bounds) live in [`src/config.ts`](src/config.ts):
 
 ```ts
 export const PALETTE_LIMITS = {
@@ -268,10 +286,12 @@ src/
     ColorVisionBanner.tsx    # Persistent active-simulation banner with exit action
     PaletteAdjustments.tsx   # Docked adjustments sidebar: sliders, preview/apply/cancel
     PaletteHistoryPanel.tsx  # Docked history sidebar: entries, select/delete/clear
+    PaletteFavoritesPanel.tsx # Docked favorites sidebar: save/search/rename/restore/import-export
     ExtractImageDialog.tsx   # Native modal dialog for image import, count control, preview
     PaletteInsights.tsx      # Docked insights sidebar: contrast tables/matrix + statistics
   hooks/
     usePalette.ts            # Reducer wiring, engine calls, persistence, undo, durable history
+    useFavorites.ts          # Curated favorites state + localStorage persistence
     useViewportWidth.ts      # Window width tracking for layout/sidebar sizing
     useImageImport.ts        # Window-wide image paste/drop + drop overlay state
     useTransientFlag.ts      # Timed checkmark/toast-style feedback helper
@@ -280,6 +300,7 @@ src/
     colorVision.ts           # Pure CVD simulation transforms + mode metadata
     adjustments.ts           # Pure OKLCH adjustment transforms + neutral offsets
     paletteHistory.ts        # Durable history store, validation, matching, time formatting
+    favorites.ts             # Curated favorites store, validation, search, import/export
     oklch.ts                 # OKLCH/OKLab conversions, gamut ceiling/mapping, ΔE_OK
     harmonies.ts             # Mode metadata, hue families, tone roles/decks, weights
     generator.ts             # Palette + add-color generation engine
@@ -300,6 +321,7 @@ src/
 - **Undo model:** snapshots store full swatches *and* settings. When restoring, swatches that still exist keep their current lock flag, while restored swatches fall back to the snapshot lock state. Lock toggles never create undo entries. Selecting a mode while everything is locked updates the setting without regenerating or adding history.
 - **Undo vs. durable history:** undo snapshots (`paletteState.history`, cap 50, in-memory) restore prior colors/settings while keeping current locks for surviving swatches. Durable palette history (`hueshift.history.v1`, cap 100, persisted) stores committed palette records independently; restoring a record creates fresh unlocked swatches and pushes the prior state onto the undo stack, so Undo returns the previous swatches and snapshot locks. Undo itself never records durable history, and restoring/deleting/clearing history never duplicates entries.
 - **Reordering:** `reorderSwatches(fromIndex, toIndex)` computes the moved order, dispatches `{ type: 'reorder', fromIndex, toIndex }` (one undo snapshot), and records the new color order in durable history. The reducer moves existing swatch objects so locks and stable IDs survive; App cancels any adjustment preview first. Pointer drags compute the target by comparing the pointer coordinate against the centers of all other swatches, then convert it to a gutter indicator, committing only on pointerup; keyboard moves use `ColorSwatch`'s move buttons/arrow handlers and rely on stable React keys to keep DOM focus on the moved swatch's control.
+- **Favorites vs. history:** favorites are user-curated records (name, tags, colors, harmony/mood, timestamp) in `hueshift.favorites.v1`, managed by `useFavorites`/`lib/favorites.ts`, separate from automatic history and undo. Saving/favoriting is not a palette commit; restoring a favorite reuses the `restoreHistory` reducer path (fresh unlocked swatches + previous snapshot) and records durable history. Export/import uses `{ version: 1, entries }` JSON with validation/merge/dedupe/cap.
 - **Settings changes are undoable:** choosing a different harmony or mood regenerates immediately and pushes one snapshot; Undo restores both the previous mode(s) and the previous palette.
 - **Pick persistence:** a native color picker drag creates a live preview for every `input` event but only one undo snapshot.
 - **URL vs. saved state:** if the URL palette equals the locally saved palette, saved locks are kept on reload. A different shared palette opens fully unlocked while applying the URL's harmony/mood settings.
@@ -311,8 +333,8 @@ src/
 npm test
 ```
 
-The suite covers OKLCH/OKLab conversion, gamut mapping, and ΔE; harmony families and tone decks; engine determinism, validity, spacing, lock anchoring, and add-color behavior; color vision simulation matrices, achromatopsia, gamut-valid outputs, and view-only palette behavior; palette adjustment identity/hue/saturation/brightness/temperature transforms and lock preservation; durable palette history record/cap/dedupe/delete/clear, validation, persistence/corruption tolerance, match/current logic, and time formatting; image file validation/clipboard helpers; OKLab k-means++ extraction, alpha handling, deterministic synthesis for limited-color images, and exact palette arrangement; WCAG contrast classification/formatting, matrix/pair analysis, hue spread and family coverage, near-duplicate/spacing detection, and Markdown report formatting; URL parameter parsing/building; legacy-compatible storage; reducer/undo/settings/extraction/adjustment/history-restore behavior; clipboard fallbacks; responsive breakpoints; and component interactions such as picker dialogs, keyboard navigation, image extraction dialog flows (errors, locked previews, count growth/shrink, copy, apply, Undo, focus return), global paste/drop import, palette insights (live Space/undo updates, focus/dismissal, copy success/failure), color vision simulation (mode picker, live swatch simulation, legible ink, original hex copying, banner exit, sidebar coexistence, reload reset), palette adjustments (side-panel docking, live preview without URL/storage sync, single undo Apply, Reset/Cancel/Escape discard, locked/all-locked handling, keyboard sliders), palette history (side-panel docking/empty state, commit-point recording, preview non-recording, current badge/timestamps, restore + locks + undo, delete current, clear confirmation, reload and corrupt storage, sidebar switching), swatch reordering (accessible move buttons, drag-handle arrows, Alt+Arrow shortcut, pointer column/stacked drags, drop indicator, Escape/touch rules, stable IDs/locks/focus, URL/storage/history, undo, 2/16 colors), inline editing, native picker commit previews, and reload persistence.
+The suite covers OKLCH/OKLab conversion, gamut mapping, and ΔE; harmony families and tone decks; engine determinism, validity, spacing, lock anchoring, and add-color behavior; color vision simulation matrices, achromatopsia, gamut-valid outputs, and view-only palette behavior; palette adjustment identity/hue/saturation/brightness/temperature transforms and lock preservation; durable palette history record/cap/dedupe/delete/clear, validation, persistence/corruption tolerance, match/current logic, and time formatting; image file validation/clipboard helpers; OKLab k-means++ extraction, alpha handling, deterministic synthesis for limited-color images, and exact palette arrangement; WCAG contrast classification/formatting, matrix/pair analysis, hue spread and family coverage, near-duplicate/spacing detection, and Markdown report formatting; URL parameter parsing/building; legacy-compatible storage; reducer/undo/settings/extraction/adjustment/history-restore behavior; clipboard fallbacks; responsive breakpoints; and component interactions such as picker dialogs, keyboard navigation, image extraction dialog flows (errors, locked previews, count growth/shrink, copy, apply, Undo, focus return), global paste/drop import, palette insights (live Space/undo updates, focus/dismissal, copy success/failure), color vision simulation (mode picker, live swatch simulation, legible ink, original hex copying, banner exit, sidebar coexistence, reload reset), palette adjustments (side-panel docking, live preview without URL/storage sync, single undo Apply, Reset/Cancel/Escape discard, locked/all-locked handling, keyboard sliders), palette history (side-panel docking/empty state, commit-point recording, preview non-recording, current badge/timestamps, restore + locks + undo, delete current, clear confirmation, reload and corrupt storage, sidebar switching), palette favorites (side-panel empty state, save name/tags form, upsert/Remove current, search/filter, rename/cancel, delete current/other, restore + locks + undo + durable history, favorites import/export roundtrip and UI import, persistence reload/corrupt storage, sidebar switching/focus, layout width), swatch reordering (accessible move buttons, drag-handle arrows, Alt+Arrow shortcut, pointer column/stacked drags, drop indicator, Escape/touch rules, stable IDs/locks/focus, URL/storage/history, undo, 2/16 colors), inline editing, native picker commit previews, and reload persistence.
 
 ## Possible next steps
 
-Drag-to-reorder, export formats (CSS/JSON/PNG), saved palette collections, shade/tint ramps, image crop/eyedropper refinement, and extraction re-roll variations. See [`BACKLOG.md`](BACKLOG.md) for the full backlog.
+Export formats (CSS/JSON/PNG) for the current palette, shade/tint ramps, image crop/eyedropper refinement, and extraction re-roll variations remain candidates. See [`BACKLOG.md`](BACKLOG.md) for the full backlog.

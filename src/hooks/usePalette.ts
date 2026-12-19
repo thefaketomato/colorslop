@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { PALETTE_LIMITS } from '../config'
 import { adjustSwatches, type AdjustmentOffsets } from '../lib/adjustments'
 import { normalizeHex } from '../lib/color'
+import type { FavoritePalette } from '../lib/favorites'
 import { generateAdditionalColor, generatePalette } from '../lib/generator'
 import {
   isHarmonyMode,
@@ -306,27 +307,46 @@ export function usePalette() {
     [recordHistory],
   )
 
+  const restorePaletteRecord = useCallback(
+    (
+      record: { colors: readonly string[]; harmony: HarmonyMode; mood: MoodMode },
+      recordInHistory: boolean,
+    ): boolean => {
+      if (!isHarmonyMode(record.harmony) || !isMoodMode(record.mood)) return false
+      const colors: string[] = []
+      for (const rawHex of record.colors) {
+        const hex = normalizeHex(rawHex)
+        if (!hex) return false
+        colors.push(hex)
+      }
+      if (colors.length < PALETTE_LIMITS.min || colors.length > PALETTE_LIMITS.max) return false
+
+      const settings = { harmony: record.harmony, mood: record.mood }
+      dispatch({ type: 'restoreHistory', colors, settings })
+      if (recordInHistory) recordHistory(colors, settings)
+      return true
+    },
+    [recordHistory],
+  )
+
   /**
    * Restores a durable history entry as an undoable palette change. Restoring
    * itself does not add a new history entry; locks reset to unlocked.
    */
-  const restoreHistory = useCallback((record: PaletteHistoryRecord): boolean => {
-    if (!isHarmonyMode(record.harmony) || !isMoodMode(record.mood)) return false
-    const colors: string[] = []
-    for (const rawHex of record.colors) {
-      const hex = normalizeHex(rawHex)
-      if (!hex) return false
-      colors.push(hex)
-    }
-    if (colors.length < PALETTE_LIMITS.min || colors.length > PALETTE_LIMITS.max) return false
+  const restoreHistory = useCallback(
+    (record: PaletteHistoryRecord): boolean => restorePaletteRecord(record, false),
+    [restorePaletteRecord],
+  )
 
-    dispatch({
-      type: 'restoreHistory',
-      colors,
-      settings: { harmony: record.harmony, mood: record.mood },
-    })
-    return true
-  }, [])
+  /**
+   * Restores a favorite palette as an undoable palette change. Unlike the
+   * history viewer itself, loading a favorite is recorded as a new durable
+   * history state (consecutive duplicates are still suppressed).
+   */
+  const restoreFavorite = useCallback(
+    (record: FavoritePalette): boolean => restorePaletteRecord(record, true),
+    [restorePaletteRecord],
+  )
 
   const deleteHistoryEntry = useCallback((id: string) => {
     setPaletteHistory((entries) => removeHistoryEntry(entries, id))
@@ -358,6 +378,7 @@ export function usePalette() {
     applyAdjustments,
     reorderSwatches,
     restoreHistory,
+    restoreFavorite,
     deleteHistoryEntry,
     clearHistory,
     setHarmony,
