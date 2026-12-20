@@ -50,6 +50,12 @@ Then open the URL printed by Vite (usually <http://localhost:5173>).
 | `npm run test:watch` | Run tests in watch mode |
 | `npm run lint` | Lint with oxlint |
 
+## Browser support
+
+Verified on Linux against **Chromium 143**, **Firefox 144**, and **Playwright WebKit 26** (the WebKit engine approximation, not the Safari desktop/iOS UI). The app relies on modern browser features: native `<dialog>`, CSS container queries, `color-mix()`, `100dvh`, `backdrop-filter`, Pointer Events, and the Clipboard API with an `execCommand('copy')` fallback.
+
+Not device-tested: Safari on macOS or iOS, and Firefox Android. Known unverified mobile-Safari considerations include input focus auto-zoom (some fields use sub-16px text), virtual-keyboard/`100dvh` resizing, clipboard permission prompts, file download/share behavior, real touch drag/long-press interactions, and safe-area/notch layout. See `BACKLOG.md` B-04 for the audit matrix and details.
+
 ## Keyboard shortcuts
 
 | Keys | Action |

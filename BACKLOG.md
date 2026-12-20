@@ -2,7 +2,7 @@
 
 Future features, bug fixes, and quality work. Shipped items stay here with status `Done` so progress remains visible; new work is added as `Planned` or `Exploring`.
 
-_Last updated: 2026-12-19_
+_Last updated: 2026-12-20_
 
 ## Priorities and statuses
 
@@ -42,7 +42,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [B-01](#b-01--restore-keyboard-focus-after-removing-a-swatch) | Bug | P1 | Confirmed | Restore keyboard focus after removing a swatch |
 | [B-02](#b-02--sync-palette-state-across-browser-tabs) | Bug | P2 | Confirmed | Sync palette state across browser tabs |
 | [B-03](#b-03--handle-canceled-native-color-picker-sessions) | Bug | P2 | Done | Handle canceled native color picker sessions |
-| [B-04](#b-04--cross-browser-audit-and-fixes) | Bug | P2 | Planned | Cross-browser audit and fixes |
+| [B-04](#b-04--cross-browser-audit-and-fixes) | Bug | P2 | Done | Cross-browser audit and fixes |
 | [Q-01](#q-01--browser-based-layout-and-interaction-smoke-suite) | Quality | P2 | Planned | Browser-based layout and interaction smoke suite |
 | [Q-02](#q-02--centralized-versioned-storage-migrations) | Quality | P2 | Planned | Centralized versioned storage migrations |
 | [F-14](#f-14--pick-a-new-name-for-the-app) | Feature | P3 | Done | Pick a new name for the app |
@@ -294,10 +294,15 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### B-04 · Cross-browser audit and fixes
 
-**Priority:** P2 · **Status:** Planned
+**Priority:** P2 · **Status:** Done (2026-12-20 — Linux-testable browsers)
 
-- Verify Firefox and Safari (desktop + iOS) for: color editor slider/number/tab behavior, clipboard fallback (`execCommand`), `color-mix()`, container queries, `backdrop-filter`, `100dvh`/mobile keyboard behavior, popover focus/scroll, and font loading.
-- Fix any issues found and document any browser-specific limitations.
+**Delivered**
+- **Scope:** verified against Chromium 143, Firefox 144, and Playwright WebKit 26 on Linux (desktop 1024–1440px, tablet/phone 320–760px, and touch-enabled context). Playwright WebKit is the WebKit engine approximation, not Safari desktop/iOS UI. Real Safari (macOS/iOS) and Firefox Android remain unverified by explicit scope decision; this is documented as a known limitation rather than claimed as tested.
+- **Layout/CSS:** checked 320, 360, 430, 560, 561, 700, 720, 760, 761, 900, 1024, and 1440px widths with 4-action swatches and 5/16-color palettes (plus open Insights sidebar at 720/721/900/1024px and short 320×568/360×640 viewports). No horizontal overflow, clipped swatch actions/hex labels, overlapping swatch controls, clipped toolbar labels, or clipped dialog controls occurred in any engine. Container queries switched ramp grid (2 cols ≤480px, 5 above), dialog layout (1 col ≤760px, 2 above), compact pickers, and stacked layout identically. `color-mix()` computed correctly, `100dvh` sizing fit the viewport, `backdrop-filter` applied (`style-picker`, dialog backdrops), bundled Inter/JetBrains variable fonts loaded, and all `@container`/`<dialog>` features reported supported.
+- **Color editor:** verified open/Close/Cancel/Escape/backdrop, draft Reset, anchored ramp selection, RGB/HSV tab roving focus via Arrow keys, Hue slider, number-field live fill, ArrowDown/Home stepping, invalid/out-of-range clamping on blur, invalid hex error/revert, Apply disabled no-op state, step Apply toast/focus return, and Space-after-close guard. No Firefox/WebKit deviations; number spinner hiding, slider tracks/thumbs, and dialog visuals matched Chromium in screenshots.
+- **Flows:** verified Space generate and Ctrl+Z undo, clipboard copy hex/link/step/full ramp with forced Clipboard API rejection and missing-API `execCommand` fallback, Harmony/Mood pickers (selection, Escape, outside click, viewport fit, post-selection Space guard), Insights copy report/Escape/focus, Adjustments preview/Apply/Undo, Preferences select/Cancel/Space guard, image extraction decode/Apply (PNG via file input), favorites save/download JSON/import, history restore + reload persistence (colors/locks), color vision banner/panel/Exit, pointer drag reorder with drop indicator, and touch `tap()` flows. All passed with zero console/page errors.
+- **Fixes:** none required in application code or CSS for the tested Linux engines; docs/browser-support notes and backlog updated.
+- **Known unverified limitations (not device-tested):** real Safari on macOS/iOS behavior including iOS Safari input auto-zoom with sub-16px fields, virtual-keyboard/`100dvh` viewport resizing, iOS clipboard permission prompts, iOS file download/share sheets, real touch drag/long-press interactions, safe-area/notch layout, and engine-specific font rasterization/backdrop rendering on Apple hardware; plus Firefox Android. Desktop Chromium/Firefox/Linux WebKit remain the verified baseline.
 
 ---
 
