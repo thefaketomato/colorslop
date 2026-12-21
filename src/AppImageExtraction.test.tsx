@@ -5,6 +5,10 @@ import App from './App'
 import { HISTORY_STORAGE_KEY, STORAGE_KEY } from './config'
 import { ImageDecodeError, decodeImageFile } from './lib/imageDecode'
 import type { DecodedImage } from './lib/imageDecode'
+import {
+  DEFAULT_EXTRACTION_SEED,
+  extractPaletteFromRgba,
+} from './lib/imageExtract'
 
 vi.mock('./lib/imageDecode', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./lib/imageDecode')>()
@@ -50,6 +54,32 @@ function threeColorImage(): DecodedImage {
     { rgb: PURPLE, count: 4 },
     { rgb: CYAN, count: 3 },
   ])
+}
+
+/** A deterministic 8x8 RGB gradient whose k-means result depends noticeably on the seed. */
+function gradientImage(): DecodedImage {
+  const width = 8
+  const height = 8
+  const data = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = (y * width + x) * 4
+      data[index] = Math.round((x / (width - 1)) * 255)
+      data[index + 1] = Math.round((y / (height - 1)) * 255)
+      data[index + 2] = Math.round(((x + y) / (width + height - 2)) * 255)
+      data[index + 3] = 255
+    }
+  }
+  return { width, height, pixels: data, originalWidth: width, originalHeight: height }
+}
+
+function gradientColors(seed: number, count = 3): string[] {
+  const image = gradientImage()
+  return extractPaletteFromRgba(image.pixels, image.width, image.height, { count, seed }).colors
+}
+
+function gradientChipLabels(seed: number, count = 3): string[] {
+  return gradientColors(seed, count).map((hex) => `Copy ${hex}`)
 }
 
 function imageFile(name = 'photo.png', type = 'image/png'): File {
@@ -380,6 +410,112 @@ describe('extracting and applying colors', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(getHexes()).toEqual(BASE_PALETTE.slice(0, 3))
+  })
+})
+
+describe('extraction seed control', () => {
+  it('shows the default seed, randomizes with the dice button, and applies manual seeds', async () => {
+    const user = userEvent.setup()
+    setUrlPalette(BASE_PALETTE.slice(0, 3))
+    render(<App />)
+    mockedDecode.mockResolvedValue(gradientImage())
+
+    await user.click(screen.getByRole('button', { name: 'Extract colors from image' }))
+    const dialog = getDialog()
+    setInputFile(imageFile('gradient.png'))
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Apply to palette' })).toBeEnabled(),
+    )
+
+    const seedInput = within(dialog).getByRole('textbox', { name: 'Seed' })
+    expect(seedInput).toHaveValue(String(DEFAULT_EXTRACTION_SEED))
+    expect(seedInput).not.toHaveAttribute('aria-invalid')
+    const defaultChips = gradientChipLabels(DEFAULT_EXTRACTION_SEED)
+    expect(chipLabels(dialog)).toEqual(defaultChips)
+
+    // The dice button rolls a new seed and immediately recomputes the preview.
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue((123 + 0.5) / 0x100000000)
+    await user.click(within(dialog).getByRole('button', { name: 'Randomize seed' }))
+    const seed123Chips = gradientChipLabels(123)
+    expect(randomSpy).toHaveBeenCalledTimes(1)
+    expect(seedInput).toHaveValue('123')
+    expect(seedInput).not.toHaveAttribute('aria-invalid')
+    expect(seed123Chips).not.toEqual(defaultChips)
+    expect(chipLabels(dialog)).toEqual(seed123Chips)
+
+    // Manual entry updates live, accepts leading zeros, and normalizes on blur.
+    await user.clear(seedInput)
+    await user.type(seedInput, '0001')
+    expect(seedInput).toHaveValue('0001')
+    expect(chipLabels(dialog)).toEqual(gradientChipLabels(1))
+    fireEvent.blur(seedInput)
+    expect(seedInput).toHaveValue('1')
+
+    // Invalid input is marked invalid without changing the palette, then reverts on blur.
+    await user.clear(seedInput)
+    await user.type(seedInput, 'nope')
+    expect(seedInput).toHaveAttribute('aria-invalid', 'true')
+    expect(chipLabels(dialog)).toEqual(gradientChipLabels(1))
+    fireEvent.blur(seedInput)
+    expect(seedInput).toHaveValue('1')
+    expect(seedInput).not.toHaveAttribute('aria-invalid')
+
+    // Out-of-range seeds are rejected the same way and revert on Enter.
+    fireEvent.change(seedInput, { target: { value: '4294967296' } })
+    expect(seedInput).toHaveValue('4294967296')
+    expect(seedInput).toHaveAttribute('aria-invalid', 'true')
+    expect(chipLabels(dialog)).toEqual(gradientChipLabels(1))
+    await user.keyboard('{Enter}')
+    expect(seedInput).toHaveValue('1')
+    expect(seedInput).not.toHaveAttribute('aria-invalid')
+
+    // Rolling the current seed falls back to the next seed so the palette always updates.
+    randomSpy.mockReturnValue((1 + 0.5) / 0x100000000)
+    await user.click(within(dialog).getByRole('button', { name: 'Randomize seed' }))
+    expect(seedInput).toHaveValue('2')
+    expect(chipLabels(dialog)).toEqual(gradientChipLabels(2))
+
+    await user.click(within(dialog).getByRole('button', { name: 'Apply to palette' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(getHexes()).toEqual(gradientColors(2))
+  })
+
+  it('keeps a chosen seed when replacing the image and resets on reopen', async () => {
+    const user = userEvent.setup()
+    setUrlPalette(BASE_PALETTE.slice(0, 3))
+    render(<App />)
+    mockedDecode.mockResolvedValue(gradientImage())
+
+    const trigger = screen.getByRole('button', { name: 'Extract colors from image' })
+    await user.click(trigger)
+    const dialog = getDialog()
+    setInputFile(imageFile('first.png'))
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Apply to palette' })).toBeEnabled(),
+    )
+
+    const seedInput = within(dialog).getByRole('textbox', { name: 'Seed' })
+    fireEvent.change(seedInput, { target: { value: '123' } })
+    expect(chipLabels(dialog)).toEqual(gradientChipLabels(123))
+
+    setInputFile(imageFile('second.png'))
+    await waitFor(() => expect(within(dialog).getByText('second.png')).toBeInTheDocument())
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Apply to palette' })).toBeEnabled(),
+    )
+    expect(within(dialog).getByRole('textbox', { name: 'Seed' })).toHaveValue('123')
+    expect(chipLabels(dialog)).toEqual(gradientChipLabels(123))
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await user.click(trigger)
+    setInputFile(imageFile('third.png'))
+    await waitFor(() =>
+      expect(within(getDialog()).getByRole('button', { name: 'Apply to palette' })).toBeEnabled(),
+    )
+    expect(within(getDialog()).getByRole('textbox', { name: 'Seed' })).toHaveValue(
+      String(DEFAULT_EXTRACTION_SEED),
+    )
+    expect(chipLabels(getDialog())).toEqual(gradientChipLabels(DEFAULT_EXTRACTION_SEED))
   })
 })
 

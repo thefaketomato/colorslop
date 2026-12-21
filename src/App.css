@@ -1705,10 +1705,17 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 10px;
+  gap: 8px 14px;
 }
 
-.extract-dialog__size-label {
+.extract-dialog__control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.extract-dialog__control-label {
   color: rgba(255, 255, 255, 0.9);
   font-size: 0.82rem;
   font-weight: 620;
@@ -1766,6 +1773,81 @@
   font-variant-numeric: tabular-nums;
   font-weight: 640;
   text-align: center;
+}
+
+.extract-seed {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  transition: border-color 130ms ease;
+}
+
+.extract-seed:focus-within {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.extract-seed__input {
+  width: 90px;
+  height: 28px;
+  margin: 0;
+  padding: 0 4px 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 28px;
+}
+
+.extract-seed__input[aria-invalid='true'] {
+  color: #ffb4b4;
+}
+
+.extract-seed__input:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+
+.extract-seed__randomize {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.86);
+  cursor: pointer;
+  transition:
+    background-color 130ms ease,
+    color 130ms ease,
+    transform 130ms var(--ease-out);
+}
+
+.extract-seed__randomize:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.extract-seed__randomize:active {
+  transform: scale(0.94);
+}
+
+.extract-seed__randomize:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
 }
 
 .extract-dialog__summary {

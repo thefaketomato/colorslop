@@ -54,7 +54,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### F-01 · Extract colors from an image
 
-**Priority:** P1 · **Status:** Done (2026-12-18)
+**Priority:** P1 · **Status:** Done (2026-12-18; seed control added 2026-12-20)
 
 **Goal:** Build a palette from an uploaded image without sending the image anywhere.
 
@@ -62,7 +62,8 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 - Toolbar image button opens a native `<dialog>` with dropzone/browse, loading, result, and inline error states.
 - Window-wide image drop (with full-page overlay) and clipboard paste open the dialog directly; paste is ignored in editable fields and text-only pastes are ignored. Drop and paste also work inside the dialog to replace the image.
 - Accepts PNG, JPEG, WebP, and GIF (first frame) up to 25 MB. Decodes locally via `createImageBitmap` with an `<img>` + canvas fallback, downscales to a 512px longest edge, and ignores pixels with alpha below 128.
-- Pure OKLab k-means++ extraction with deterministic fixed-seed randomness, dominance-ordered clusters, and OKLCH tonal variations when the image has fewer distinct colors than requested.
+- Pure OKLab k-means++ extraction with deterministic seeded randomness, dominance-ordered clusters, and OKLCH tonal variations when the image has fewer distinct colors than requested.
+- Result controls include a **Seed** field (default `5366110` / `0x51F15E`, accepts `0`–`4294967295`, live preview updates, normalized on blur/Enter and reverted when invalid) with a dice **Randomize seed** button that rolls a new seed and updates the preview; same image/size/locks/seed is deterministic. The seed stays dialog-only, persists when replacing the image, resets on reopen, and is never applied or persisted.
 - Palette size stepper controls final palette size including locked colors (minimum `max(2, locked + 1)`, max 16, default current size). Locked swatches keep position/hex/lock/ID; shrinking removes rightmost unlocked swatches first; growing appends colors.
 - Preview shows the exact arranged result with lock badges and click-to-copy hex chips with inline feedback.
 - Apply is one undoable action, preserves Harmony/Mood, syncs URL/storage, and closes with focus returned to the Extract button. All-locked palettes get the unlock hint instead of opening.
