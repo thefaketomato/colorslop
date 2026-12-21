@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_EXTRACTION_SEED,
   ImageExtractionError,
   createSeededRandom,
   extractPaletteFromRgba,
@@ -35,20 +34,6 @@ function solid(width: number, height: number, pixel: Pixel) {
   }
 }
 
-function gradient(width: number, height: number) {
-  const data = new Uint8ClampedArray(width * height * 4)
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const index = (y * width + x) * 4
-      data[index] = Math.round((x / (width - 1)) * 255)
-      data[index + 1] = Math.round((y / (height - 1)) * 255)
-      data[index + 2] = Math.round(((x + y) / (width + height - 2)) * 255)
-      data[index + 3] = 255
-    }
-  }
-  return { width, height, pixels: data }
-}
-
 describe('extractPaletteFromRgba', () => {
   it('recovers dominant exact colors in dominance order', () => {
     // 6 pixels: red x3, green x2, blue x1
@@ -80,52 +65,6 @@ describe('extractPaletteFromRgba', () => {
     const seededA = extractPaletteFromRgba(pixels, 8, 1, { count: 4, random: createSeededRandom(123) })
     const seededB = extractPaletteFromRgba(pixels, 8, 1, { count: 4, random: createSeededRandom(123) })
     expect(seededB).toEqual(seededA)
-  })
-
-  it('accepts a 32-bit seed option that matches createSeededRandom(seed)', () => {
-    const image = gradient(8, 8)
-
-    const defaultPalette = extractPaletteFromRgba(image.pixels, image.width, image.height, {
-      count: 3,
-    })
-    const explicitDefault = extractPaletteFromRgba(image.pixels, image.width, image.height, {
-      count: 3,
-      seed: DEFAULT_EXTRACTION_SEED,
-    })
-    expect(explicitDefault).toEqual(defaultPalette)
-
-    // The default seed is 0x51f15e, so seeds 1 and 123 should visibly change the clusters.
-    const seed123 = extractPaletteFromRgba(image.pixels, image.width, image.height, {
-      count: 3,
-      seed: 123,
-    })
-    const injectedA = extractPaletteFromRgba(image.pixels, image.width, image.height, {
-      count: 3,
-      random: createSeededRandom(123),
-    })
-    const injectedB = extractPaletteFromRgba(image.pixels, image.width, image.height, {
-      count: 3,
-      random: createSeededRandom(123),
-    })
-    expect(seed123).toEqual(injectedA)
-    expect(injectedB).toEqual(seed123)
-    expect(seed123.colors).not.toEqual(defaultPalette.colors)
-    for (const hex of seed123.colors) expect(hex).toMatch(HEX)
-
-    const seed1 = extractPaletteFromRgba(image.pixels, image.width, image.height, {
-      count: 3,
-      seed: 1,
-    })
-    expect(seed1.colors).not.toEqual(defaultPalette.colors)
-    expect(seed1.colors).not.toEqual(seed123.colors)
-
-    // `random` still takes precedence over `seed` when both are supplied.
-    const injectedOverride = extractPaletteFromRgba(image.pixels, image.width, image.height, {
-      count: 3,
-      seed: 123,
-      random: createSeededRandom(1),
-    })
-    expect(injectedOverride).toEqual(seed1)
   })
 
   it('ignores transparent and low-alpha pixels', () => {

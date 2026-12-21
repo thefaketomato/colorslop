@@ -4,22 +4,16 @@ import type {
   ClipboardEvent as ReactClipboardEvent,
   CSSProperties,
   DragEvent as ReactDragEvent,
-  KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
   SyntheticEvent,
 } from 'react'
-import { Check, CircleAlert, Copy, Dices, ImagePlus, Lock, Minus, Plus, RefreshCw, X } from 'lucide-react'
+import { Check, CircleAlert, Copy, ImagePlus, Lock, Minus, Plus, RefreshCw, X } from 'lucide-react'
 import { PALETTE_LIMITS } from '../config'
 import { useTransientFlag } from '../hooks/useTransientFlag'
 import { copyText } from '../lib/clipboard'
 import { readableInk } from '../lib/color'
 import { ImageDecodeError, decodeImageFile } from '../lib/imageDecode'
-import {
-  DEFAULT_EXTRACTION_SEED,
-  ImageExtractionError,
-  MAX_EXTRACTION_SEED,
-  extractPaletteFromRgba,
-} from '../lib/imageExtract'
+import { ImageExtractionError, extractPaletteFromRgba } from '../lib/imageExtract'
 import type { ExtractedPalette } from '../lib/imageExtract'
 import {
   IMAGE_ACCEPT_ATTR,
@@ -65,15 +59,6 @@ const GENERIC_DECODE_ERROR = "Couldn't read that image. Try another PNG, JPEG, W
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
-}
-
-/** Parses a decimal seed input; returns null for blanks, non-digits, or out-of-range values. */
-function parseSeedInput(value: string): number | null {
-  const trimmed = value.trim()
-  if (!/^\d+$/.test(trimmed)) return null
-  const parsed = Number(trimmed)
-  if (!Number.isSafeInteger(parsed) || parsed > MAX_EXTRACTION_SEED) return null
-  return parsed
 }
 
 interface PreviewColorChipProps {
@@ -128,7 +113,6 @@ export function ExtractImageDialog({
   const titleId = `${baseId}-title`
   const descriptionId = `${baseId}-description`
   const sizeLabelId = `${baseId}-size-label`
-  const seedInputId = `${baseId}-seed`
 
   const dialogRef = useRef<HTMLDialogElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -150,14 +134,11 @@ export function ExtractImageDialog({
   const [status, setStatus] = useState<DialogStatus>(initialFile ? 'loading' : 'empty')
   const [decodeError, setDecodeError] = useState<string | null>(null)
   const [applyError, setApplyError] = useState<string | null>(null)
-  const [seed, setSeed] = useState(DEFAULT_EXTRACTION_SEED)
-  const [seedText, setSeedText] = useState(() => String(DEFAULT_EXTRACTION_SEED))
   const [pixels, setPixels] = useState<CachedPixels | null>(null)
   const [isDragging, setIsDragging] = useState(false)
   const [copyAnnouncement, setCopyAnnouncement] = useState('')
 
   const extractedNeeded = targetCount - lockedCount
-  const seedInputInvalid = parseSeedInput(seedText) === null
 
   const extraction = useMemo<ExtractionComputation>(() => {
     if (!pixels || extractedNeeded < 1) return null
@@ -165,7 +146,6 @@ export function ExtractImageDialog({
       return {
         palette: extractPaletteFromRgba(pixels.data, pixels.width, pixels.height, {
           count: extractedNeeded,
-          seed,
         }),
         error: null,
       }
@@ -178,7 +158,7 @@ export function ExtractImageDialog({
             : 'Could not extract colors from this image. Try another image.',
       }
     }
-  }, [pixels, extractedNeeded, seed])
+  }, [pixels, extractedNeeded])
 
   const extractedColors = extraction?.palette?.colors ?? EMPTY_COLORS
 
@@ -376,38 +356,6 @@ export function ExtractImageDialog({
     setTargetCount((current) => clamp(current + delta, minimumTarget, maximumTarget))
   }
 
-  const handleSeedChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const value = event.currentTarget.value
-    setSeedText(value)
-    setApplyError(null)
-    const parsed = parseSeedInput(value)
-    if (parsed !== null) setSeed(parsed)
-  }
-
-  const commitSeedInput = () => {
-    const parsed = parseSeedInput(seedText)
-    if (parsed === null) {
-      setSeedText(String(seed))
-      return
-    }
-    setSeed(parsed)
-    setSeedText(String(parsed))
-  }
-
-  const handleSeedKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== 'Enter') return
-    event.preventDefault()
-    commitSeedInput()
-  }
-
-  const handleRandomizeSeed = () => {
-    setApplyError(null)
-    const rolled = Math.floor(Math.random() * (MAX_EXTRACTION_SEED + 1)) >>> 0
-    const next = rolled === seed ? (seed + 1) >>> 0 : rolled
-    setSeed(next)
-    setSeedText(String(next))
-  }
-
   const handleApply = () => {
     if (!canApply || !extraction?.palette) return
     if (onApply(extraction.palette.colors, targetCount)) {
@@ -517,63 +465,31 @@ export function ExtractImageDialog({
               </div>
 
               <div className="extract-dialog__controls">
-                <div className="extract-dialog__control">
-                  <span id={sizeLabelId} className="extract-dialog__control-label">
-                    Palette size
+                <span id={sizeLabelId} className="extract-dialog__size-label">
+                  Palette size
+                </span>
+                <div className="extract-stepper" role="group" aria-labelledby={sizeLabelId}>
+                  <button
+                    type="button"
+                    className="extract-stepper__button"
+                    onClick={() => changeTarget(-1)}
+                    disabled={targetCount <= minimumTarget}
+                    aria-label="Decrease palette size"
+                  >
+                    <Minus size={15} strokeWidth={2.4} aria-hidden="true" />
+                  </button>
+                  <span className="extract-stepper__value" aria-live="polite" aria-atomic="true">
+                    {targetCount}
                   </span>
-                  <div className="extract-stepper" role="group" aria-labelledby={sizeLabelId}>
-                    <button
-                      type="button"
-                      className="extract-stepper__button"
-                      onClick={() => changeTarget(-1)}
-                      disabled={targetCount <= minimumTarget}
-                      aria-label="Decrease palette size"
-                    >
-                      <Minus size={15} strokeWidth={2.4} aria-hidden="true" />
-                    </button>
-                    <span className="extract-stepper__value" aria-live="polite" aria-atomic="true">
-                      {targetCount}
-                    </span>
-                    <button
-                      type="button"
-                      className="extract-stepper__button"
-                      onClick={() => changeTarget(1)}
-                      disabled={targetCount >= maximumTarget}
-                      aria-label="Increase palette size"
-                    >
-                      <Plus size={15} strokeWidth={2.4} aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-                <div className="extract-dialog__control">
-                  <label htmlFor={seedInputId} className="extract-dialog__control-label">
-                    Seed
-                  </label>
-                  <div className="extract-seed">
-                    <input
-                      id={seedInputId}
-                      className="extract-seed__input"
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      spellCheck={false}
-                      value={seedText}
-                      onChange={handleSeedChange}
-                      onBlur={commitSeedInput}
-                      onKeyDown={handleSeedKeyDown}
-                      aria-invalid={seedInputInvalid || undefined}
-                      title="Same image and seed always produce the same colors"
-                    />
-                    <button
-                      type="button"
-                      className="extract-seed__randomize"
-                      onClick={handleRandomizeSeed}
-                      aria-label="Randomize seed"
-                      title="Randomize seed"
-                    >
-                      <Dices size={15} strokeWidth={2.3} aria-hidden="true" />
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    className="extract-stepper__button"
+                    onClick={() => changeTarget(1)}
+                    disabled={targetCount >= maximumTarget}
+                    aria-label="Increase palette size"
+                  >
+                    <Plus size={15} strokeWidth={2.4} aria-hidden="true" />
+                  </button>
                 </div>
                 <span className="extract-dialog__summary">{summary}</span>
               </div>

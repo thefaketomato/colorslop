@@ -28,9 +28,7 @@ export class ImageExtractionError extends Error {
 export interface ExtractPaletteOptions {
   /** Number of colors to produce. Clamped to 1–16. */
   count: number
-  /** 32-bit unsigned seed for the deterministic clustering RNG (defaults to DEFAULT_EXTRACTION_SEED). */
-  seed?: number
-  /** Injectable RNG; takes precedence over `seed` when provided. */
+  /** Injectable RNG; defaults to a fixed-seed deterministic generator. */
   random?: RandomSource
   /** Pixels with alpha below this value are ignored (0–255, default 128). */
   alphaThreshold?: number
@@ -56,10 +54,7 @@ interface Cluster {
   weight: number
 }
 
-/** Default 32-bit seed used by extraction when no seed or RNG is supplied. */
-export const DEFAULT_EXTRACTION_SEED = 0x51f15e
-/** Largest accepted unsigned 32-bit seed shown in the extraction UI. */
-export const MAX_EXTRACTION_SEED = 0xffffffff
+const DEFAULT_SEED = 0x51f15e
 const DEFAULT_ALPHA_THRESHOLD = 128
 const DEFAULT_MAX_SAMPLES = 24_000
 const MAX_KMEANS_ITERATIONS = 20
@@ -93,7 +88,7 @@ const CHROMA_SCALES: readonly number[] = [1, 0.8, 0.6, 0.45, 0.3, 0.18]
 const HUE_SHIFTS: readonly number[] = [0, 3, -3, 6, -6]
 
 /** Small, fast deterministic PRNG (mulberry32) used when no RNG is injected. */
-export function createSeededRandom(seed = DEFAULT_EXTRACTION_SEED): RandomSource {
+export function createSeededRandom(seed = DEFAULT_SEED): RandomSource {
   let state = seed >>> 0
   return () => {
     state = (state + 0x6d2b79f5) >>> 0
@@ -340,7 +335,7 @@ function synthesizeTonalVariants(
  * fewer distinct colors than requested, deterministic OKLCH tonal variations
  * are appended so the result always has exactly `count` unique hex colors.
  *
- * Pure and deterministic for a given pixel buffer, seed, and RNG; no DOM access.
+ * Pure and deterministic for a given pixel buffer and RNG; no DOM access.
  */
 export function extractPaletteFromRgba(
   pixels: ArrayLike<number>,
@@ -364,11 +359,7 @@ export function extractPaletteFromRgba(
     throw new ImageExtractionError('no-visible-pixels', 'This image has no visible pixels.')
   }
 
-  const seed =
-    options.seed !== undefined && Number.isFinite(options.seed)
-      ? options.seed >>> 0
-      : DEFAULT_EXTRACTION_SEED
-  const random = options.random ?? createSeededRandom(seed)
+  const random = options.random ?? createSeededRandom()
   const clusters = sortByDominance(runKMeans(samples, count, random))
 
   // Merge clusters whose mapped hex values collide (e.g. rounding differences).
