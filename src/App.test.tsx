@@ -739,11 +739,20 @@ describe('responsive layout', () => {
       const app = document.querySelector('.app')
       const palette = screen.getByRole('main')
       expect(app).toHaveClass('app--stacked')
+      expect(app).toHaveClass('app--compact-pickers')
       expect(palette).toHaveClass('palette--stacked')
       expect(document.querySelector('.shortcut-hint')).toBeNull()
       expect(document.querySelector('.picker-row')).not.toBeNull()
       expect(document.querySelectorAll('.picker-row .style-picker')).toHaveLength(3)
       expect(document.querySelectorAll('.toolbar .style-picker')).toHaveLength(0)
+      expect(document.querySelector('.toolbar .btn--generate')).toBeNull()
+      const mobileBar = document.querySelector('.mobile-generate-bar')
+      expect(mobileBar).not.toBeNull()
+      expect(mobileBar?.querySelector('.btn--generate')).not.toBeNull()
+      expect(document.querySelector('.stage')?.lastElementChild).toBe(mobileBar)
+      expect(document.querySelector('.mobile-generate-bar .btn__generate-label')).toHaveTextContent(
+        'Generate',
+      )
       expect(document.querySelector('.btn--generate .btn__kbd')).toHaveTextContent('Space')
       expect(screen.getByRole('button', { name: 'Generate' })).toHaveAttribute(
         'aria-keyshortcuts',
@@ -755,15 +764,46 @@ describe('responsive layout', () => {
         window.dispatchEvent(new Event('resize'))
       })
       expect(app).toHaveClass('app--columns')
+      expect(app).not.toHaveClass('app--compact-pickers')
       expect(palette).toHaveClass('palette--columns')
       expect(document.querySelector('.shortcut-hint')).toBeNull()
       expect(document.querySelector('.picker-row')).toBeNull()
+      expect(document.querySelector('.mobile-generate-bar')).toBeNull()
+      expect(document.querySelector('.toolbar .btn--generate')).not.toBeNull()
       expect(document.querySelectorAll('.toolbar .style-picker')).toHaveLength(3)
       expect(screen.getByRole('button', { name: 'Generate' })).toHaveAttribute(
         'title',
         'Generate a new palette (Space)',
       )
       expect(document.querySelector('.btn--generate .btn__kbd')).toHaveTextContent('Space')
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: originalWidth,
+      })
+    }
+  })
+
+  it('generates from the bottom mobile action bar in the compact layout', async () => {
+    const user = userEvent.setup()
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 400 })
+    try {
+      const original = renderWithPalette(3)
+      const stage = document.querySelector('.stage')
+      const bar = stage?.querySelector('.mobile-generate-bar')
+      expect(bar).not.toBeNull()
+      const generate = within(bar as HTMLElement).getByRole('button', { name: 'Generate' })
+      expect(generate).toHaveClass('btn--generate')
+      expect(within(generate).getByText('Generate')).toBeInTheDocument()
+      expect(document.querySelector('.toolbar .btn--generate')).toBeNull()
+
+      await user.click(generate)
+      expect(getHexes()).not.toEqual(original)
+      expect(document.querySelector('.mobile-generate-bar .btn--generate')).toBe(
+        screen.getByRole('button', { name: 'Generate' }),
+      )
     } finally {
       Object.defineProperty(window, 'innerWidth', {
         configurable: true,

@@ -819,7 +819,7 @@ function App() {
 
   return (
     <div
-      className={`app ${stacked ? 'app--stacked' : 'app--columns'}${insightsOpen ? ' app--insights-open' : ''}${adjustmentsOpen ? ' app--adjustments-open' : ''}${historyOpen ? ' app--history-open' : ''}${favoritesOpen ? ' app--favorites-open' : ''}${visionOpen ? ' app--vision-open' : ''}`}
+      className={`app ${stacked ? 'app--stacked' : 'app--columns'}${compactPickers ? ' app--compact-pickers' : ''}${insightsOpen ? ' app--insights-open' : ''}${adjustmentsOpen ? ' app--adjustments-open' : ''}${historyOpen ? ' app--history-open' : ''}${favoritesOpen ? ' app--favorites-open' : ''}${visionOpen ? ' app--vision-open' : ''}`}
       data-count={swatches.length}
       style={appStyle}
       onClickCapture={handleClickCapture}
@@ -842,8 +842,6 @@ function App() {
         {compactPickers ? (
           <>
             <div className="toolbar" role="group" aria-label="Palette actions">
-              {generateButton}
-              <span className="toolbar__divider" aria-hidden="true" />
               {addButton}
               {extractButton}
               {favoritesButton}
@@ -899,6 +897,12 @@ function App() {
         onOpenColorEditor={handleOpenColorEditor}
         onNotify={notify}
       />
+
+      {compactPickers && (
+        <div className="mobile-generate-bar">
+          {generateButton}
+        </div>
+      )}
       </div>
 
       {insightsOpen && (
