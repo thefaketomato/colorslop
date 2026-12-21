@@ -2,7 +2,7 @@
 
 Future features, bug fixes, and quality work. Shipped items stay here with status `Done` so progress remains visible; new work is added as `Planned` or `Exploring`.
 
-_Last updated: 2026-12-20_
+_Last updated: 2026-12-21_
 
 ## Priorities and statuses
 
@@ -47,6 +47,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [Q-02](#q-02--centralized-versioned-storage-migrations) | Quality | P2 | Planned | Centralized versioned storage migrations |
 | [F-14](#f-14--pick-a-new-name-for-the-app) | Feature | P3 | Done | Pick a new name for the app |
 | [F-15](#f-15--unified-swatch-color-editor-ramp--picker) | Feature | P2 | Done | Unified swatch color editor (ramp + picker) |
+| [F-16](#f-16--coolors-style-image-picker-variants-and-color-locations) | Feature | P3 | Exploring | Coolors-style image picker variants and color locations |
 
 ---
 
@@ -267,6 +268,17 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 - **Apply/Cancel semantics:** Apply is disabled when the draft equals the swatch color. Explicit Apply calls the normal `setColor` path (one undo snapshot, one durable history entry, URL/storage sync, lock preserved), closes, announces `Applied step N · #RRGGBB` when the draft matches a ramp step or `Applied #RRGGBB` otherwise, and returns focus to the Edit trigger through `focusWithSpaceGuard`. Cancel/Esc/close/backdrop discard local drafts without touching palette/URL/storage/history/undo; copy actions stay clipboard-only. Modal pauses global shortcuts and `useImageImport`, prevents dropped-file navigation, and always uses original colors under color-vision simulation.
 - **Responsive/accessibility layout:** ~860px dialog with two-column ramp (5-column grid) and channel sections above 760px, stacked below; 5-column ramp above 480px, 2 columns at ≤480px; preview/hex/reset and footer wrap for 320px with panel scrolling on short screens. Swatches drop from five to four actions in stacked rows, keeping 34px/32px compact sizing at ≤440px/≤360px.
 - **Tests/docs:** replaced `AppRamps.test.tsx` with `AppColorEditor.test.tsx` (unified open/copy/failure, original-anchored ramp selection/reset, RGB/HSV slider/number/hex/tab sync, neutral hue/sat preservation, clamping/invalid hex/keyboard stepping, color-vision originals, lock-preserving Apply + undo/history/URL/storage/focus, custom toast/no-op, Close/Cancel/Esc/backdrop/shortcut pause, Space-after-close); updated `App.test.tsx`, `AppHistory.test.tsx` (draft/apply history recording), `paletteState.test.ts` (removed native preview action test), `color.test.ts`; README/AGENTS/BACKLOG updated and B-03 marked resolved because the native picker lifecycle no longer exists.
+
+### F-16 · Coolors-style image picker variants and color locations
+
+**Priority:** P3 · **Status:** Exploring
+
+**Goal:** Explore a more exploratory image-to-palette workflow inspired by [Coolors Image Picker](https://coolors.co/image-picker), as an alternative to the reverted extraction seed/randomize experiment.
+
+- **Palette variant slider:** Coolors quantizes the image into a fixed pool of 20 median-cut-style RGB colors (200px-wide canvas), precomputes 40 `shuffle(pool)` variations, and shows the first 2–10 colors of the selected shuffle. Moving the slider changes order and subset—including the first color—without re-running extraction; increasing the count appends colors from the current shuffle. Evaluate this pool-and-shuffles model against running multiple seeded k-means extractions, and decide whether variants should be deterministic/seeded, how they interact with locked swatches and target count, and whether dominance ordering is preserved or intentionally traded for serendipity.
+- **Color locations overlay:** Assign pixels to final palette colors (Coolors uses nearest Euclidean RGB; Colorslop could use OKLab/ΔE_OK), record normalized representative coordinates for each color, and place markers over a larger image preview. Coolors picks a random matching pixel per color and syncs marker/swatch hover, but locations are representative pixels rather than spatial clusters. Keep markers derived from the image and dialog-only; never persist them in palette state, URL, history, or favorites.
+- **Optional manual eyedropper:** Coolors lets users drag a marker to sample the actual image pixel under the pointer and update that color/location; if adopted, edits remain draft-only until the existing explicit Apply action and never bypass locks/undo.
+- **Constraints:** Processing stays local/offline; previews, slider variants, and marker edits touch no palette/URL/storage/undo state; Apply remains one undoable action; cover pure extraction/location math and dialog interactions with tests.
 
 ---
 
