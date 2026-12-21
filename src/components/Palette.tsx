@@ -16,6 +16,8 @@ interface PaletteProps {
   onOpenColorEditor: (id: string, trigger: HTMLButtonElement | null) => void
   onNotify: (message: string) => void
   focusWithSpaceGuard: (trigger: HTMLElement | null) => void
+  showColorNames: boolean
+  roundedSwatches: boolean
 }
 
 interface DragSession {
@@ -47,6 +49,8 @@ export function Palette({
   onOpenColorEditor,
   onNotify,
   focusWithSpaceGuard,
+  showColorNames,
+  roundedSwatches,
 }: PaletteProps) {
   const paletteRef = useRef<HTMLElement>(null)
   const sessionRef = useRef<DragSession | null>(null)
@@ -157,25 +161,41 @@ export function Palette({
       const reference = rects[0]
       if (stacked) {
         let y: number
-        if (gap === 0) y = rects[0].top - PALETTE_GAP / 2
-        else if (gap === rects.length) y = rects[rects.length - 1].bottom + PALETTE_GAP / 2
-        else y = (rects[gap - 1].bottom + rects[gap].top) / 2
+        if (gap === 0) {
+          y = rects[0].top + (roundedSwatches ? -PALETTE_GAP / 2 : 2)
+        } else if (gap === rects.length) {
+          y =
+            rects[rects.length - 1].bottom +
+            (roundedSwatches ? PALETTE_GAP / 2 : -2)
+        } else {
+          y = (rects[gap - 1].bottom + rects[gap].top) / 2
+        }
         setDropIndicator({
-          left: Math.round(reference.left - paletteRect.left + 12),
+          left: Math.round(
+            reference.left - paletteRect.left + (roundedSwatches ? 12 : 2),
+          ),
           top: Math.round(y - paletteRect.top + paletteNode.scrollTop - 2),
-          width: Math.round(reference.width - 24),
+          width: Math.round(reference.width - (roundedSwatches ? 24 : 4)),
           height: 4,
         })
       } else {
         let x: number
-        if (gap === 0) x = rects[0].left - PALETTE_GAP / 2
-        else if (gap === rects.length) x = rects[rects.length - 1].right + PALETTE_GAP / 2
-        else x = (rects[gap - 1].right + rects[gap].left) / 2
+        if (gap === 0) {
+          x = rects[0].left + (roundedSwatches ? -PALETTE_GAP / 2 : 2)
+        } else if (gap === rects.length) {
+          x =
+            rects[rects.length - 1].right +
+            (roundedSwatches ? PALETTE_GAP / 2 : -2)
+        } else {
+          x = (rects[gap - 1].right + rects[gap].left) / 2
+        }
         setDropIndicator({
           left: Math.round(x - paletteRect.left - 2),
-          top: Math.round(reference.top - paletteRect.top + 12),
+          top: Math.round(
+            reference.top - paletteRect.top + (roundedSwatches ? 12 : 2),
+          ),
           width: 4,
-          height: Math.round(reference.height - 24),
+          height: Math.round(reference.height - (roundedSwatches ? 24 : 4)),
         })
       }
     }
@@ -233,7 +253,7 @@ export function Palette({
   return (
     <main
       ref={paletteRef}
-      className={`palette ${stacked ? 'palette--stacked' : 'palette--columns'}`}
+      className={`palette ${stacked ? 'palette--stacked' : 'palette--columns'}${roundedSwatches ? '' : ' palette--bars'}`}
       aria-label="Color palette"
       onPointerDown={handlePointerDown}
       onDragStart={(event) => event.preventDefault()}
@@ -254,6 +274,7 @@ export function Palette({
           onOpenColorEditor={onOpenColorEditor}
           onNotify={onNotify}
           focusWithSpaceGuard={focusWithSpaceGuard}
+          showColorNames={showColorNames}
         />
       ))}
       {dropIndicator && (

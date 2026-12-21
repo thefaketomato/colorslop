@@ -33,6 +33,7 @@ interface ColorSwatchProps {
   onOpenColorEditor: (id: string, trigger: HTMLButtonElement | null) => void
   onNotify: (message: string) => void
   focusWithSpaceGuard: (trigger: HTMLElement | null) => void
+  showColorNames: boolean
 }
 
 type SwatchStyle = CSSProperties & {
@@ -54,6 +55,7 @@ export function ColorSwatch({
   onOpenColorEditor,
   onNotify,
   focusWithSpaceGuard,
+  showColorNames,
 }: ColorSwatchProps) {
   // Simulation is view-only: the swatch background uses the simulated color
   // while hex labels, editing, copying, and state all keep the original hex.
@@ -149,7 +151,10 @@ export function ColorSwatch({
 
   const lockLabel = swatch.locked ? 'Unlock color' : 'Lock color'
   const nameHex = (isEditing ? normalizeHex(draft) : null) ?? swatch.hex
-  const colorName = useMemo(() => colorNameForHex(nameHex), [nameHex])
+  const colorName = useMemo(
+    () => (showColorNames ? colorNameForHex(nameHex) : null),
+    [showColorNames, nameHex],
+  )
   const style: SwatchStyle = {
     '--swatch': displayHex,
     '--ink': ink,
@@ -231,9 +236,11 @@ export function ColorSwatch({
       </div>
       <div className="swatch__inner">
         <div className="swatch__color-info">
-          <span className="swatch__name" title={colorName}>
-            {colorName}
-          </span>
+          {showColorNames && colorName ? (
+            <span className="swatch__name" title={colorName}>
+              {colorName}
+            </span>
+          ) : null}
           {isEditing ? (
             <form className="hex-editor" onSubmit={handleSubmit} noValidate>
               <input

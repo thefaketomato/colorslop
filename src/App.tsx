@@ -58,7 +58,7 @@ import { COLOR_NAME_LIST_VARIANT } from './lib/colorNames'
 import type { FavoritePalette } from './lib/favorites'
 import { HARMONY_OPTIONS, MOOD_OPTIONS, type HarmonyMode, type MoodMode } from './lib/harmonies'
 import type { PaletteHistoryRecord } from './lib/paletteHistory'
-import type { GenerationPreferences } from './lib/preferences'
+import type { Preferences } from './lib/preferences'
 import type { RampStep } from './lib/ramps'
 import {
   computeSidebarWidth,
@@ -501,15 +501,15 @@ function App() {
   const closePreferences = useCallback(() => setPreferencesOpen(false), [])
 
   const handleSavePreferences = useCallback(
-    (next: GenerationPreferences) => {
+    (next: Preferences) => {
       setPreferences(next)
-      notify('Generation preferences saved')
+      notify('Preferences saved')
     },
     [notify, setPreferences],
   )
 
   const handleCreatePaletteFromDefaults = useCallback(
-    (next: GenerationPreferences): boolean => {
+    (next: Preferences): boolean => {
       setPreferences(next)
       resetAdjustments()
       const created = newPaletteFromPreferences(next)
@@ -671,8 +671,8 @@ function App() {
       ref={preferencesTriggerRef}
       type="button"
       className="btn btn--icon preferences-trigger"
-      aria-label="Generation preferences"
-      title="Generation preferences — defaults for new palettes"
+      aria-label="Preferences"
+      title="Preferences — defaults and display options"
       aria-haspopup="dialog"
       onClick={openPreferences}
     >
@@ -899,6 +899,8 @@ function App() {
         onOpenColorEditor={handleOpenColorEditor}
         onNotify={notify}
         focusWithSpaceGuard={focusWithSpaceGuard}
+        showColorNames={preferences.showColorNames}
+        roundedSwatches={preferences.roundedSwatches}
       />
 
       {compactPickers && (
@@ -999,6 +1001,7 @@ function App() {
           swatch={editorSwatch}
           index={editorIndex}
           total={swatches.length}
+          showColorNames={preferences.showColorNames}
           onApply={(hex, step) => handleColorEditorApply(editorSwatch.id, hex, step)}
           onClose={handleColorEditorClose}
         />

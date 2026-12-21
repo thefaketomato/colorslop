@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { HISTORY_STORAGE_KEY, STORAGE_KEY } from './config'
+import { HISTORY_STORAGE_KEY, PREFERENCES_STORAGE_KEY, STORAGE_KEY } from './config'
 
 const BASE_PALETTE = ['#FF0000', '#00FF00', '#0000FF', '#FFFF00', '#FF00FF', '#00FFFF']
 const HEX_BUTTON = /^Edit color #[0-9A-F]{6}$/
@@ -241,6 +241,42 @@ describe('swatch reordering', () => {
     } finally {
       act(() => setViewportWidth(originalWidth))
     }
+  })
+
+  it('reorders with the adapted drop-indicator geometry in bar mode', () => {
+    window.localStorage.setItem(
+      PREFERENCES_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        preferences: {
+          colorCount: 5,
+          harmony: 'auto',
+          mood: 'auto',
+          showColorNames: true,
+          roundedSwatches: false,
+        },
+      }),
+    )
+    renderWithPalette(BASE_PALETTE.slice(0, 4))
+    expect(document.querySelector('.palette')).toHaveClass('palette--bars')
+    mockColumnRects()
+    const swatches = getSwatchElements()
+    fireEvent.pointerDown(swatches[0], {
+      pointerId: 5,
+      button: 0,
+      clientX: 50,
+      clientY: 50,
+      pointerType: 'mouse',
+    })
+    fireEvent.pointerMove(window, { pointerId: 5, clientX: 390, clientY: 50 })
+    const indicator = document.querySelector('.palette__drop-indicator') as HTMLElement
+    expect(indicator).not.toBeNull()
+    expect(indicator.style.left).toBe('414px')
+    expect(indicator.style.top).toBe('2px')
+    expect(indicator.style.width).toBe('4px')
+    expect(indicator.style.height).toBe('496px')
+    fireEvent.pointerUp(window, { pointerId: 5, clientX: 390, clientY: 50 })
+    expect(getHexes()).toEqual(['#00FF00', '#0000FF', '#FFFF00', '#FF0000'])
   })
 
   it('reorders 2-color and 16-color palettes through keyboard/button controls', async () => {

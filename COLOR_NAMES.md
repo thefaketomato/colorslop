@@ -1,6 +1,6 @@
 # Color Names Reference
 
-Colorslop shows a human-readable color name on every swatch. Names are derived from the swatch hex and are always local/offline — they are never saved, shared, or included in undo/history/favorites data.
+Colorslop can show a human-readable color name on every swatch and in the color editor preview. Names are derived from the swatch hex and are always local/offline — they are never saved, shared, or included in undo/history/favorites data. Use **Preferences → Show color names** to hide or show them; its **About color names** bubble shows the active list variant/count and links to the full list and source repository.
 
 ## Data source
 

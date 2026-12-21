@@ -9,49 +9,71 @@ export interface GenerationPreferences {
   mood: MoodMode
 }
 
-export interface PreferencesSnapshot {
-  version: 1
-  preferences: GenerationPreferences
+export interface Preferences extends GenerationPreferences {
+  /** Show derived color names on swatches and in the color editor preview. */
+  showColorNames: boolean
+  /** Rounded cards with gaps between them; false renders edge-to-edge bars. */
+  roundedSwatches: boolean
 }
 
-export const DEFAULT_PREFERENCES: Readonly<GenerationPreferences> = {
+export interface PreferencesSnapshot {
+  version: 1
+  preferences: Preferences
+}
+
+export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
   colorCount: PALETTE_LIMITS.default,
   harmony: 'auto',
   mood: 'auto',
+  showColorNames: true,
+  roundedSwatches: true,
 }
 
 function clampColorCount(value: number): number {
   return Math.min(PALETTE_LIMITS.max, Math.max(PALETTE_LIMITS.min, Math.round(value)))
 }
 
-/** Returns a clean preference object with clamped count and valid mode values. */
-export function normalizePreferences(value: GenerationPreferences): GenerationPreferences {
+function booleanOrDefault(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback
+}
+
+/** Returns a clean preference object with clamped count and valid mode/boolean values. */
+export function normalizePreferences(value: Partial<Preferences>): Preferences {
   return {
-    colorCount: Number.isFinite(value.colorCount)
-      ? clampColorCount(value.colorCount)
-      : DEFAULT_PREFERENCES.colorCount,
+    colorCount:
+      typeof value.colorCount === 'number' && Number.isFinite(value.colorCount)
+        ? clampColorCount(value.colorCount)
+        : DEFAULT_PREFERENCES.colorCount,
     harmony: isHarmonyMode(value.harmony) ? value.harmony : DEFAULT_PREFERENCES.harmony,
     mood: isMoodMode(value.mood) ? value.mood : DEFAULT_PREFERENCES.mood,
+    showColorNames: booleanOrDefault(
+      value.showColorNames,
+      DEFAULT_PREFERENCES.showColorNames,
+    ),
+    roundedSwatches: booleanOrDefault(
+      value.roundedSwatches,
+      DEFAULT_PREFERENCES.roundedSwatches,
+    ),
   }
 }
 
-export function preferencesEqual(
-  first: GenerationPreferences,
-  second: GenerationPreferences,
-): boolean {
+export function preferencesEqual(first: Preferences, second: Preferences): boolean {
   return (
     first.colorCount === second.colorCount &&
     first.harmony === second.harmony &&
-    first.mood === second.mood
+    first.mood === second.mood &&
+    first.showColorNames === second.showColorNames &&
+    first.roundedSwatches === second.roundedSwatches
   )
 }
 
 /**
  * Validates a persisted preferences snapshot. Missing/corrupt/unsupported
- * snapshots fall back to 5 colors / Auto / Auto; supported snapshots sanitize
- * individual fields.
+ * snapshots fall back to defaults (5 colors / Auto / Auto / names shown /
+ * rounded swatches); supported snapshots sanitize individual fields. Older
+ * version-1 snapshots without display booleans load with the defaults.
  */
-export function validatePreferencesSnapshot(value: unknown): GenerationPreferences {
+export function validatePreferencesSnapshot(value: unknown): Preferences {
   if (typeof value !== 'object' || value === null) return { ...DEFAULT_PREFERENCES }
   const snapshot = value as Record<string, unknown>
   if (
@@ -71,6 +93,14 @@ export function validatePreferencesSnapshot(value: unknown): GenerationPreferenc
       ? preferences.harmony
       : DEFAULT_PREFERENCES.harmony,
     mood: isMoodMode(preferences.mood) ? preferences.mood : DEFAULT_PREFERENCES.mood,
+    showColorNames: booleanOrDefault(
+      preferences.showColorNames,
+      DEFAULT_PREFERENCES.showColorNames,
+    ),
+    roundedSwatches: booleanOrDefault(
+      preferences.roundedSwatches,
+      DEFAULT_PREFERENCES.roundedSwatches,
+    ),
   }
 }
 
@@ -84,7 +114,7 @@ function defaultStorage(): StorageLike | null {
 
 export function readStoredPreferences(
   storage: StorageLike | null = defaultStorage(),
-): GenerationPreferences {
+): Preferences {
   if (!storage) return { ...DEFAULT_PREFERENCES }
   try {
     const raw = storage.getItem(PREFERENCES_STORAGE_KEY)
@@ -96,7 +126,7 @@ export function readStoredPreferences(
 }
 
 export function saveStoredPreferences(
-  preferences: GenerationPreferences,
+  preferences: Preferences,
   storage: StorageLike | null = defaultStorage(),
 ): void {
   if (!storage) return

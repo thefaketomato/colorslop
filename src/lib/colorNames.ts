@@ -15,6 +15,11 @@ export const COLOR_NAME_LIST_VARIANT: 'bestof' | 'full' =
 /** Number of entries in the bundled color-name list. */
 export const COLOR_NAME_COUNT = colornames.length
 
+/** Public links shown in the Preferences color-name info bubble. */
+export const COLOR_NAME_LIST_FULL_URL =
+  'https://unpkg.com/color-name-list@14.86.0/dist/colornames.json'
+export const COLOR_NAMES_REPO_URL = 'https://github.com/meodai/color-names'
+
 interface PreparedColor {
   name: string
   r: number

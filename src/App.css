@@ -724,6 +724,20 @@
   min-height: 80px;
 }
 
+/* Edge-to-edge bars: no outer palette padding or gutters, square swatches. */
+.palette--bars {
+  gap: 0;
+  padding: 0;
+}
+
+.palette--bars .swatch {
+  border-radius: 0;
+}
+
+.palette--bars .swatch.is-dragging {
+  transform: none;
+}
+
 .palette__drop-indicator {
   position: absolute;
   z-index: 5;
@@ -2870,7 +2884,7 @@
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Generation preferences dialog                                             */
+/*  Preferences dialog                                                        */
 /* -------------------------------------------------------------------------- */
 
 .preferences-dialog {
@@ -3011,6 +3025,176 @@
   color: rgba(255, 255, 255, 0.5);
   font-size: 0.72rem;
   line-height: 1.4;
+}
+
+.preferences-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.preferences-section + .preferences-section {
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.preferences-section__title {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.preferences-toggle-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.preferences-toggle-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.preferences-toggle-label-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.preferences-info-button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.72);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.preferences-info-button:hover,
+.preferences-info-button[aria-expanded='true'] {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.preferences-info-button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.preferences-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: 0 0 auto;
+  width: 42px;
+  height: 24px;
+  margin: 1px 0 0;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+
+.preferences-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transition:
+    transform 150ms var(--ease-out),
+    background-color 150ms ease;
+}
+
+.preferences-switch:checked {
+  border-color: #fff;
+  background: #fff;
+}
+
+.preferences-switch:checked::after {
+  background: #111114;
+  transform: translateX(18px);
+}
+
+.preferences-switch:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.preferences-info-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 0.72rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.preferences-info-bubble p {
+  margin: 0;
+}
+
+.preferences-info-bubble strong {
+  color: #fff;
+  font-weight: 650;
+}
+
+.preferences-info-bubble__links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+.preferences-info-bubble a {
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.preferences-info-bubble a:hover {
+  color: #dfe8ff;
+}
+
+.preferences-info-bubble a:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .preferences-count {
@@ -3273,6 +3457,10 @@
 @media (max-width: 480px) {
   .preferences-dialog__grid {
     grid-template-columns: 1fr;
+  }
+
+  .preferences-toggle-row {
+    gap: 10px;
   }
 }
 

@@ -7,7 +7,7 @@ import {
   PREFERENCES_STORAGE_KEY,
   STORAGE_KEY,
 } from './config'
-import type { GenerationPreferences } from './lib/preferences'
+import type { Preferences } from './lib/preferences'
 
 const BASE_PALETTE = ['#FF0000', '#00FF00', '#0000FF']
 const HEX_BUTTON = /^Edit color #[0-9A-F]{6}$/
@@ -41,19 +41,19 @@ function getUrlParam(name: string): string | null {
 }
 
 function getPreferencesTrigger(): HTMLElement {
-  return screen.getByRole('button', { name: 'Generation preferences' })
+  return screen.getByRole('button', { name: 'Preferences' })
 }
 
 function getPreferencesDialog(): HTMLElement {
-  return screen.getByRole('dialog', { name: 'Generation preferences' })
+  return screen.getByRole('dialog', { name: 'Preferences' })
 }
 
 function readStoredPreferences(): {
   version: number
-  preferences: GenerationPreferences
+  preferences: Preferences
 } | null {
   const raw = window.localStorage.getItem(PREFERENCES_STORAGE_KEY)
-  return raw ? (JSON.parse(raw) as { version: number; preferences: GenerationPreferences }) : null
+  return raw ? (JSON.parse(raw) as { version: number; preferences: Preferences }) : null
 }
 
 function getStoredHistoryEntries(): Array<{ colors: string[]; harmony: string; mood: string }> {
@@ -78,7 +78,7 @@ afterEach(() => {
   Reflect.deleteProperty(document, 'execCommand')
 })
 
-describe('generation preferences', () => {
+describe('preferences', () => {
   it('opens a draft dialog, edits defaults, resets, and discards on Cancel/Esc/backdrop without changing the palette', async () => {
     const user = userEvent.setup()
     renderWithPalette()
@@ -94,17 +94,23 @@ describe('generation preferences', () => {
     expect(dialog).toHaveAttribute('open')
     expect(
       within(dialog).getByText(
-        'Defaults for new palettes — your current palette stays untouched.',
+        'Defaults for new palettes and how swatches are displayed. Your palette colors stay untouched.',
       ),
     ).toBeInTheDocument()
 
     const slider = within(dialog).getByRole('slider', { name: 'Default color count' })
     const harmony = within(dialog).getByLabelText('Default harmony')
     const mood = within(dialog).getByLabelText('Default mood')
+    const showNames = within(dialog).getByRole('switch', { name: 'Show color names' })
+    const roundedSwatches = within(dialog).getByRole('switch', {
+      name: 'Rounded swatches with spacing',
+    })
     const reset = within(dialog).getByRole('button', { name: 'Reset defaults' })
     expect(slider).toHaveValue('5')
     expect(harmony).toHaveValue('auto')
     expect(mood).toHaveValue('auto')
+    expect(showNames).toBeChecked()
+    expect(roundedSwatches).toBeChecked()
     expect(reset).toBeDisabled()
     expect(within(dialog).getByText(/New palettes start with/)).toHaveTextContent(
       'New palettes start with 5 colors · Auto · Auto',
@@ -146,10 +152,14 @@ describe('generation preferences', () => {
     // Make edits, then verify Cancel discards them and returns focus.
     await user.click(within(dialog).getByRole('button', { name: 'Increase default color count' }))
     await user.selectOptions(harmony, 'tetradic')
+    await user.click(showNames)
+    await user.click(roundedSwatches)
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(trigger).toHaveFocus()
     expect(window.localStorage.getItem(PREFERENCES_STORAGE_KEY)).toBe(preferencesBefore)
+    expect(document.querySelectorAll('.swatch__name')).toHaveLength(3)
+    expect(document.querySelector('.palette')).not.toHaveClass('palette--bars')
     expect(getHexes()).toEqual(original)
     expect(window.localStorage.getItem(STORAGE_KEY)).toBe(paletteBefore)
     expect(window.localStorage.getItem(HISTORY_STORAGE_KEY)).toBe(historyBefore)
@@ -209,9 +219,15 @@ describe('generation preferences', () => {
     expect(trigger).toHaveFocus()
     expect(readStoredPreferences()).toEqual({
       version: 1,
-      preferences: { colorCount: 8, harmony: 'triadic', mood: 'vivid' },
+      preferences: {
+        colorCount: 8,
+        harmony: 'triadic',
+        mood: 'vivid',
+        showColorNames: true,
+        roundedSwatches: true,
+      },
     })
-    expect(screen.getByText('Generation preferences saved')).toBeInTheDocument()
+    expect(screen.getByText('Preferences saved')).toBeInTheDocument()
 
     // Current palette/settings/undo/URL/history are untouched.
     expect(getHexes()).toEqual(original)
@@ -250,6 +266,161 @@ describe('generation preferences', () => {
     expect(screen.getByRole('button', { name: 'Mood: Vivid' })).toBeInTheDocument()
     expect(getUrlParam('harmony')).toBe('triadic')
     expect(getUrlParam('mood')).toBe('vivid')
+  })
+
+  it('toggles display preferences on Save, applies bars and hidden names, and persists them', async () => {
+    const user = userEvent.setup()
+    const initialView = renderWithPalette()
+    const original = getHexes()
+    const paletteBefore = window.localStorage.getItem(STORAGE_KEY)
+    const historyBefore = window.localStorage.getItem(HISTORY_STORAGE_KEY)
+    const searchBefore = window.location.search
+    const trigger = getPreferencesTrigger()
+
+    await user.click(trigger)
+    let dialog = getPreferencesDialog()
+    const showNames = within(dialog).getByRole('switch', { name: 'Show color names' })
+    const roundedSwatches = within(dialog).getByRole('switch', {
+      name: 'Rounded swatches with spacing',
+    })
+    await user.click(showNames)
+    await user.click(roundedSwatches)
+    expect(showNames).not.toBeChecked()
+    expect(roundedSwatches).not.toBeChecked()
+    // Draft toggles alone do not change the palette behind the dialog.
+    expect(document.querySelectorAll('.swatch__name')).toHaveLength(3)
+    expect(document.querySelector('.palette')).not.toHaveClass('palette--bars')
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(document.querySelectorAll('.swatch__name')).toHaveLength(3)
+    expect(document.querySelector('.palette')).not.toHaveClass('palette--bars')
+    expect(readStoredPreferences()).toEqual({
+      version: 1,
+      preferences: {
+        colorCount: 5,
+        harmony: 'auto',
+        mood: 'auto',
+        showColorNames: true,
+        roundedSwatches: true,
+      },
+    })
+
+    await user.click(trigger)
+    dialog = getPreferencesDialog()
+    await user.click(within(dialog).getByRole('switch', { name: 'Show color names' }))
+    await user.click(
+      within(dialog).getByRole('switch', { name: 'Rounded swatches with spacing' }),
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Save defaults' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+    expect(screen.getByText('Preferences saved')).toBeInTheDocument()
+    expect(document.querySelectorAll('.swatch__name')).toHaveLength(0)
+    expect(document.querySelector('.palette')).toHaveClass('palette--bars')
+    expect(document.querySelector('.palette')).toHaveClass('palette--columns')
+    expect(getHexes()).toEqual(original)
+    expect(screen.getByRole('button', { name: 'Undo last change' })).toBeDisabled()
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBe(paletteBefore)
+    expect(window.localStorage.getItem(HISTORY_STORAGE_KEY)).toBe(historyBefore)
+    expect(window.location.search).toBe(searchBefore)
+    expect(readStoredPreferences()).toEqual({
+      version: 1,
+      preferences: {
+        colorCount: 5,
+        harmony: 'auto',
+        mood: 'auto',
+        showColorNames: false,
+        roundedSwatches: false,
+      },
+    })
+
+    // The color editor preview name is hidden too.
+    await user.click(screen.getByRole('button', { name: 'Open color editor for #FF0000' }))
+    dialog = screen.getByRole('dialog', { name: 'Edit color' })
+    expect(dialog.querySelector('.color-editor-preview__name')).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    // Reopening shows the saved state; Reset + Save restores defaults.
+    await user.click(trigger)
+    dialog = getPreferencesDialog()
+    expect(within(dialog).getByRole('switch', { name: 'Show color names' })).not.toBeChecked()
+    expect(
+      within(dialog).getByRole('switch', { name: 'Rounded swatches with spacing' }),
+    ).not.toBeChecked()
+    await user.click(within(dialog).getByRole('button', { name: 'Reset defaults' }))
+    expect(within(dialog).getByRole('switch', { name: 'Show color names' })).toBeChecked()
+    expect(
+      within(dialog).getByRole('switch', { name: 'Rounded swatches with spacing' }),
+    ).toBeChecked()
+    await user.click(within(dialog).getByRole('button', { name: 'Save defaults' }))
+    expect(document.querySelectorAll('.swatch__name')).toHaveLength(3)
+    expect(document.querySelector('.palette')).not.toHaveClass('palette--bars')
+
+    // Saved display options survive a reload.
+    await user.click(trigger)
+    dialog = getPreferencesDialog()
+    await user.click(within(dialog).getByRole('switch', { name: 'Show color names' }))
+    await user.click(
+      within(dialog).getByRole('switch', { name: 'Rounded swatches with spacing' }),
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Save defaults' }))
+    initialView.unmount()
+    render(<App />)
+    expect(document.querySelectorAll('.swatch__name')).toHaveLength(0)
+    expect(document.querySelector('.palette')).toHaveClass('palette--bars')
+  })
+
+  it('explains color names in an accessible info bubble with full-list links', async () => {
+    const user = userEvent.setup()
+    renderWithPalette()
+    const trigger = getPreferencesTrigger()
+    await user.click(trigger)
+    const dialog = getPreferencesDialog()
+    const infoButton = within(dialog).getByRole('button', { name: 'About color names' })
+    expect(infoButton).toHaveAttribute('aria-expanded', 'false')
+    expect(within(dialog).queryByRole('note')).toBeNull()
+
+    await user.click(infoButton)
+    expect(infoButton).toHaveAttribute('aria-expanded', 'true')
+    const bubble = within(dialog).getByRole('note')
+    expect(bubble).toHaveAttribute('id', infoButton.getAttribute('aria-controls'))
+    expect(bubble).toHaveTextContent(/locally bundled color-name-list/i)
+    expect(bubble).toHaveTextContent(/exact hex matches win/i)
+    const fullList = within(bubble).getByRole('link', {
+      name: 'Browse the full color-name list',
+    })
+    expect(fullList).toHaveAttribute(
+      'href',
+      'https://unpkg.com/color-name-list@14.86.0/dist/colornames.json',
+    )
+    expect(fullList).toHaveAttribute('target', '_blank')
+    expect(fullList).toHaveAttribute('rel', 'noopener noreferrer')
+    const repo = within(bubble).getByRole('link', { name: 'Source repository' })
+    expect(repo).toHaveAttribute('href', 'https://github.com/meodai/color-names')
+
+    // Clicking the info button again closes the bubble.
+    await user.click(infoButton)
+    expect(within(dialog).queryByRole('note')).toBeNull()
+
+    // Escape closes only the bubble first; a second cancel closes the dialog.
+    await user.click(infoButton)
+    expect(within(dialog).getByRole('note')).toBeInTheDocument()
+    fireEvent(dialog, new Event('cancel', { bubbles: false, cancelable: true }))
+    expect(within(dialog).queryByRole('note')).toBeNull()
+    expect(getPreferencesDialog()).toBeInTheDocument()
+    expect(infoButton).toHaveAttribute('aria-expanded', 'false')
+    fireEvent(dialog, new Event('cancel', { bubbles: false, cancelable: true }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+
+    // Clicking outside the bubble also closes it without closing the dialog.
+    await user.click(trigger)
+    const reopened = getPreferencesDialog()
+    await user.click(within(reopened).getByRole('button', { name: 'About color names' }))
+    expect(within(reopened).getByRole('note')).toBeInTheDocument()
+    await user.click(within(reopened).getByRole('heading', { name: 'Preferences' }))
+    expect(within(reopened).queryByRole('note')).toBeNull()
+    expect(getPreferencesDialog()).toBeInTheDocument()
   })
 
   it('ignores corrupt preferences, prefers shared URLs, and includes the trigger in the responsive row', () => {
@@ -362,7 +533,13 @@ describe('generation preferences', () => {
     expect(getUrlParam('mood')).toBe('vivid')
     expect(readStoredPreferences()).toEqual({
       version: 1,
-      preferences: { colorCount: 6, harmony: 'triadic', mood: 'vivid' },
+      preferences: {
+        colorCount: 6,
+        harmony: 'triadic',
+        mood: 'vivid',
+        showColorNames: true,
+        roundedSwatches: true,
+      },
     })
     expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}')).toMatchObject({
       colors: created,

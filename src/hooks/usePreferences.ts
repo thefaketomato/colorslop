@@ -5,11 +5,11 @@ import {
   preferencesEqual,
   readStoredPreferences,
   saveStoredPreferences,
-  type GenerationPreferences,
+  type Preferences,
 } from '../lib/preferences'
 
 export function usePreferences() {
-  const [preferences, setPreferencesState] = useState<GenerationPreferences>(() =>
+  const [preferences, setPreferencesState] = useState<Preferences>(() =>
     typeof window === 'undefined' ? { ...DEFAULT_PREFERENCES } : readStoredPreferences(),
   )
 
@@ -17,7 +17,7 @@ export function usePreferences() {
     saveStoredPreferences(preferences)
   }, [preferences])
 
-  const setPreferences = useCallback((next: GenerationPreferences) => {
+  const setPreferences = useCallback((next: Preferences) => {
     const normalized = normalizePreferences(next)
     setPreferencesState((current) =>
       preferencesEqual(current, normalized) ? current : normalized,
