@@ -112,6 +112,19 @@ describe('preferences', () => {
     expect(showNames).toBeChecked()
     expect(roundedSwatches).toBeChecked()
     expect(reset).toBeDisabled()
+
+    // Display settings appear above the generation defaults in DOM/tab order.
+    const displayHeading = within(dialog).getByRole('heading', { name: 'Display' })
+    const generationHeading = within(dialog).getByRole('heading', {
+      name: 'Generation defaults',
+    })
+    expect(
+      displayHeading.compareDocumentPosition(generationHeading) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      showNames.compareDocumentPosition(slider) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
     expect(within(dialog).getByText(/New palettes start with/)).toHaveTextContent(
       'New palettes start with 5 colors · Auto · Auto',
     )
@@ -213,7 +226,7 @@ describe('preferences', () => {
     })
     await user.selectOptions(within(dialog).getByLabelText('Default harmony'), 'triadic')
     await user.selectOptions(within(dialog).getByLabelText('Default mood'), 'vivid')
-    await user.click(within(dialog).getByRole('button', { name: 'Save defaults' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(trigger).toHaveFocus()
@@ -310,7 +323,7 @@ describe('preferences', () => {
     await user.click(
       within(dialog).getByRole('switch', { name: 'Rounded swatches with spacing' }),
     )
-    await user.click(within(dialog).getByRole('button', { name: 'Save defaults' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(trigger).toHaveFocus()
@@ -352,7 +365,7 @@ describe('preferences', () => {
     expect(
       within(dialog).getByRole('switch', { name: 'Rounded swatches with spacing' }),
     ).toBeChecked()
-    await user.click(within(dialog).getByRole('button', { name: 'Save defaults' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
     expect(document.querySelectorAll('.swatch__name')).toHaveLength(3)
     expect(document.querySelector('.palette')).not.toHaveClass('palette--bars')
 
@@ -363,7 +376,7 @@ describe('preferences', () => {
     await user.click(
       within(dialog).getByRole('switch', { name: 'Rounded swatches with spacing' }),
     )
-    await user.click(within(dialog).getByRole('button', { name: 'Save defaults' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
     initialView.unmount()
     render(<App />)
     expect(document.querySelectorAll('.swatch__name')).toHaveLength(0)

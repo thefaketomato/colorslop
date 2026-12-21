@@ -183,112 +183,6 @@ export function PreferencesDialog({
         </header>
 
         <div className="preferences-dialog__body">
-          <section className="preferences-section" aria-labelledby={generationHeadingId}>
-            <h3 id={generationHeadingId} className="preferences-section__title">
-              Generation defaults
-            </h3>
-            <div className="preferences-field">
-              <label htmlFor={countId} className="preferences-field__label">
-                Default color count
-              </label>
-              <p id={countHintId} className="preferences-field__hint">
-                Starting number of swatches for a fresh palette (2–16).
-              </p>
-              <div className="preferences-count">
-                <button
-                  type="button"
-                  className="preferences-count__button"
-                  onClick={() => setColorCount(draft.colorCount - 1)}
-                  disabled={draft.colorCount <= PALETTE_LIMITS.min}
-                  aria-label="Decrease default color count"
-                >
-                  <Minus size={15} strokeWidth={2.4} aria-hidden="true" />
-                </button>
-                <input
-                  id={countId}
-                  className="preferences-count__slider"
-                  type="range"
-                  min={PALETTE_LIMITS.min}
-                  max={PALETTE_LIMITS.max}
-                  step={1}
-                  value={draft.colorCount}
-                  onChange={(event) => setColorCount(Number(event.currentTarget.value))}
-                  aria-valuetext={`${draft.colorCount} colors`}
-                  aria-describedby={countHintId}
-                />
-                <output htmlFor={countId} className="preferences-count__value">
-                  {draft.colorCount}
-                </output>
-                <button
-                  type="button"
-                  className="preferences-count__button"
-                  onClick={() => setColorCount(draft.colorCount + 1)}
-                  disabled={draft.colorCount >= PALETTE_LIMITS.max}
-                  aria-label="Increase default color count"
-                >
-                  <Plus size={15} strokeWidth={2.4} aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-
-            <div className="preferences-dialog__grid">
-              <div className="preferences-field">
-                <label htmlFor={harmonyId} className="preferences-field__label">
-                  Default harmony
-                </label>
-                <div className="preferences-select-wrap">
-                  <select
-                    id={harmonyId}
-                    className="preferences-select"
-                    value={draft.harmony}
-                    onChange={(event) => {
-                      const harmony = event.currentTarget.value as HarmonyMode
-                      setDraft((current) => ({ ...current, harmony }))
-                    }}
-                  >
-                    {HARMONY_OPTIONS.map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown size={14} strokeWidth={2.3} aria-hidden="true" />
-                </div>
-                <p className="preferences-field__hint">{selectedHarmony.description}</p>
-              </div>
-
-              <div className="preferences-field">
-                <label htmlFor={moodId} className="preferences-field__label">
-                  Default mood
-                </label>
-                <div className="preferences-select-wrap">
-                  <select
-                    id={moodId}
-                    className="preferences-select"
-                    value={draft.mood}
-                    onChange={(event) => {
-                      const mood = event.currentTarget.value as MoodMode
-                      setDraft((current) => ({ ...current, mood }))
-                    }}
-                  >
-                    {MOOD_OPTIONS.map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown size={14} strokeWidth={2.3} aria-hidden="true" />
-                </div>
-                <p className="preferences-field__hint">{selectedMood.description}</p>
-              </div>
-            </div>
-
-            <p className="preferences-summary" aria-live="polite">
-              New palettes start with <strong>{draft.colorCount} colors</strong> ·{' '}
-              <strong>{selectedHarmony.label}</strong> · <strong>{selectedMood.label}</strong>
-            </p>
-          </section>
-
           <section className="preferences-section" aria-labelledby={displayHeadingId}>
             <h3 id={displayHeadingId} className="preferences-section__title">
               Display
@@ -395,6 +289,112 @@ export function PreferencesDialog({
             </div>
           </section>
 
+          <section className="preferences-section" aria-labelledby={generationHeadingId}>
+            <h3 id={generationHeadingId} className="preferences-section__title">
+              Generation defaults
+            </h3>
+            <div className="preferences-field">
+              <label htmlFor={countId} className="preferences-field__label">
+                Default color count
+              </label>
+              <p id={countHintId} className="preferences-field__hint">
+                Starting number of swatches for a fresh palette (2–16).
+              </p>
+              <div className="preferences-count">
+                <button
+                  type="button"
+                  className="preferences-count__button"
+                  onClick={() => setColorCount(draft.colorCount - 1)}
+                  disabled={draft.colorCount <= PALETTE_LIMITS.min}
+                  aria-label="Decrease default color count"
+                >
+                  <Minus size={15} strokeWidth={2.4} aria-hidden="true" />
+                </button>
+                <input
+                  id={countId}
+                  className="preferences-count__slider"
+                  type="range"
+                  min={PALETTE_LIMITS.min}
+                  max={PALETTE_LIMITS.max}
+                  step={1}
+                  value={draft.colorCount}
+                  onChange={(event) => setColorCount(Number(event.currentTarget.value))}
+                  aria-valuetext={`${draft.colorCount} colors`}
+                  aria-describedby={countHintId}
+                />
+                <output htmlFor={countId} className="preferences-count__value">
+                  {draft.colorCount}
+                </output>
+                <button
+                  type="button"
+                  className="preferences-count__button"
+                  onClick={() => setColorCount(draft.colorCount + 1)}
+                  disabled={draft.colorCount >= PALETTE_LIMITS.max}
+                  aria-label="Increase default color count"
+                >
+                  <Plus size={15} strokeWidth={2.4} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            <div className="preferences-dialog__grid">
+              <div className="preferences-field">
+                <label htmlFor={harmonyId} className="preferences-field__label">
+                  Default harmony
+                </label>
+                <div className="preferences-select-wrap">
+                  <select
+                    id={harmonyId}
+                    className="preferences-select"
+                    value={draft.harmony}
+                    onChange={(event) => {
+                      const harmony = event.currentTarget.value as HarmonyMode
+                      setDraft((current) => ({ ...current, harmony }))
+                    }}
+                  >
+                    {HARMONY_OPTIONS.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={14} strokeWidth={2.3} aria-hidden="true" />
+                </div>
+                <p className="preferences-field__hint">{selectedHarmony.description}</p>
+              </div>
+
+              <div className="preferences-field">
+                <label htmlFor={moodId} className="preferences-field__label">
+                  Default mood
+                </label>
+                <div className="preferences-select-wrap">
+                  <select
+                    id={moodId}
+                    className="preferences-select"
+                    value={draft.mood}
+                    onChange={(event) => {
+                      const mood = event.currentTarget.value as MoodMode
+                      setDraft((current) => ({ ...current, mood }))
+                    }}
+                  >
+                    {MOOD_OPTIONS.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={14} strokeWidth={2.3} aria-hidden="true" />
+                </div>
+                <p className="preferences-field__hint">{selectedMood.description}</p>
+              </div>
+            </div>
+
+            <p className="preferences-summary" aria-live="polite">
+              New palettes start with <strong>{draft.colorCount} colors</strong> ·{' '}
+              <strong>{selectedHarmony.label}</strong> · <strong>{selectedMood.label}</strong>
+            </p>
+          </section>
+
           <p className="preferences-note">
             Existing palettes and shared links keep their own colors and generation
             settings. Display preferences apply locally to all palettes; New palette
@@ -425,7 +425,7 @@ export function PreferencesDialog({
               className="preferences-button preferences-button--ghost"
               onClick={handleSave}
             >
-              Save defaults
+              Save
             </button>
             <button
               type="button"
