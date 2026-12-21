@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { STORAGE_KEY } from './config'
+import { COLOR_NAME_LIST_VARIANT } from './lib/colorNames'
 
 const BASE_PALETTE = [
   '#FF0000',
@@ -399,6 +400,72 @@ describe('hex editing', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
     expect(editedTrigger).not.toHaveFocus()
     expect(getHexes()).not.toEqual(afterEdit)
+  })
+})
+
+describe('color names', () => {
+  it('shows names on swatches, updates live while editing, and keeps names derived from hex', async () => {
+    const user = userEvent.setup()
+    renderWithPalette(3)
+    expect(document.querySelector('.app')).toHaveAttribute(
+      'data-color-name-list',
+      COLOR_NAME_LIST_VARIANT,
+    )
+    expect(within(getSwatches()[0]).getByText('Red')).toBeInTheDocument()
+    expect(within(getSwatches()[1]).getByText('Green')).toBeInTheDocument()
+    expect(within(getSwatches()[2]).getByText('Blue')).toBeInTheDocument()
+
+    // Inline hex drafts update the visible name live; Escape restores it.
+    await user.click(screen.getByRole('button', { name: 'Edit color #FF0000' }))
+    const input = screen.getByRole('textbox', { name: 'Hex code for color 1' })
+    await user.clear(input)
+    await user.type(input, '000000')
+    expect(within(getSwatches()[0]).getByText('Black')).toBeInTheDocument()
+    expect(within(getSwatches()[0]).queryByText('Red')).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(within(getSwatches()[0]).getByText('Red')).toBeInTheDocument()
+
+    // Committing the hex updates the name, and undo recalculates it.
+    await user.click(screen.getByRole('button', { name: 'Edit color #FF0000' }))
+    const commitInput = screen.getByRole('textbox', { name: 'Hex code for color 1' })
+    await user.clear(commitInput)
+    await user.type(commitInput, 'ffffff{Enter}')
+    expect(within(getSwatches()[0]).getByText('White')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Undo last change' }))
+    expect(within(getSwatches()[0]).getByText('Red')).toBeInTheDocument()
+
+    // The color editor previews the draft name and Apply updates the swatch.
+    await user.click(screen.getByRole('button', { name: 'Open color editor for #FF0000' }))
+    const dialog = screen.getByRole('dialog', { name: 'Edit color' })
+    const previewName = dialog.querySelector('.color-editor-preview__name')
+    expect(previewName).toHaveTextContent('Red')
+    const hexField = within(dialog).getByRole('textbox', { name: 'Hex' })
+    await user.clear(hexField)
+    await user.type(hexField, '#0000ff{Enter}')
+    expect(previewName).toHaveTextContent('Blue')
+    await user.click(within(dialog).getByRole('button', { name: 'Reset' }))
+    expect(previewName).toHaveTextContent('Red')
+    await user.clear(hexField)
+    await user.type(hexField, '#0000ff{Enter}')
+    await user.click(within(dialog).getByRole('button', { name: 'Apply color' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(within(getSwatches()[0]).getByText('Blue')).toBeInTheDocument()
+  })
+
+  it('keeps original color names during color vision simulation', async () => {
+    const user = userEvent.setup()
+    renderWithPalette(3)
+    await user.click(screen.getByRole('button', { name: /^Color vision: / }))
+    const visionPanel = screen.getByRole('complementary', {
+      name: 'Color vision simulation',
+    })
+    await user.click(within(visionPanel).getByRole('radio', { name: /^Deuteranopia/ }))
+
+    expect(
+      Array.from(document.querySelectorAll('.swatch__name')).map(
+        (element) => element.textContent,
+      ),
+    ).toEqual(['Red', 'Green', 'Blue'])
   })
 })
 

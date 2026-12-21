@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, KeyboardEvent } from 'react'
 import {
   Check,
@@ -14,6 +14,7 @@ import {
 import { PALETTE_LIMITS } from '../config'
 import { useTransientFlag } from '../hooks/useTransientFlag'
 import { normalizeHex, readableInk } from '../lib/color'
+import { colorNameForHex } from '../lib/colorNames'
 import { copyText } from '../lib/clipboard'
 import { simulateColorVision, type ColorVisionMode } from '../lib/colorVision'
 import type { Swatch } from '../lib/paletteState'
@@ -147,6 +148,8 @@ export function ColorSwatch({
   }
 
   const lockLabel = swatch.locked ? 'Unlock color' : 'Lock color'
+  const nameHex = (isEditing ? normalizeHex(draft) : null) ?? swatch.hex
+  const colorName = useMemo(() => colorNameForHex(nameHex), [nameHex])
   const style: SwatchStyle = {
     '--swatch': displayHex,
     '--ink': ink,
@@ -227,43 +230,48 @@ export function ColorSwatch({
         </div>
       </div>
       <div className="swatch__inner">
-        {isEditing ? (
-          <form className="hex-editor" onSubmit={handleSubmit} noValidate>
-            <input
-              ref={inputRef}
-              className="hex-editor__input"
-              type="text"
-              value={draft}
-              onChange={(event) => handleDraftChange(event.target.value)}
-              onBlur={handleEditorBlur}
-              onKeyDown={handleEditorKeyDown}
-              aria-label={`Hex code for color ${index + 1}`}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? errorId : undefined}
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="characters"
-              spellCheck={false}
-              maxLength={12}
-            />
-            {error && (
-              <span id={errorId} className="hex-editor__error" role="alert">
-                {error}
-              </span>
-            )}
-          </form>
-        ) : (
-          <button
-            ref={hexButtonRef}
-            type="button"
-            className="swatch__hex"
-            onClick={startEditing}
-            title="Edit hex code"
-            aria-label={`Edit color ${swatch.hex}`}
-          >
-            {swatch.hex}
-          </button>
-        )}
+        <div className="swatch__color-info">
+          <span className="swatch__name" title={colorName}>
+            {colorName}
+          </span>
+          {isEditing ? (
+            <form className="hex-editor" onSubmit={handleSubmit} noValidate>
+              <input
+                ref={inputRef}
+                className="hex-editor__input"
+                type="text"
+                value={draft}
+                onChange={(event) => handleDraftChange(event.target.value)}
+                onBlur={handleEditorBlur}
+                onKeyDown={handleEditorKeyDown}
+                aria-label={`Hex code for color ${index + 1}`}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? errorId : undefined}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                maxLength={12}
+              />
+              {error && (
+                <span id={errorId} className="hex-editor__error" role="alert">
+                  {error}
+                </span>
+              )}
+            </form>
+          ) : (
+            <button
+              ref={hexButtonRef}
+              type="button"
+              className="swatch__hex"
+              onClick={startEditing}
+              title="Edit hex code"
+              aria-label={`Edit color ${swatch.hex}`}
+            >
+              {swatch.hex}
+            </button>
+          )}
+        </div>
 
         <div className="swatch__actions">
           <button

@@ -54,6 +54,7 @@ import {
 } from './lib/adjustments'
 import { copyText } from './lib/clipboard'
 import { COLOR_VISION_OPTIONS, type ColorVisionMode } from './lib/colorVision'
+import { COLOR_NAME_LIST_VARIANT } from './lib/colorNames'
 import type { FavoritePalette } from './lib/favorites'
 import { HARMONY_OPTIONS, MOOD_OPTIONS, type HarmonyMode, type MoodMode } from './lib/harmonies'
 import type { PaletteHistoryRecord } from './lib/paletteHistory'
@@ -821,6 +822,7 @@ function App() {
     <div
       className={`app ${stacked ? 'app--stacked' : 'app--columns'}${compactPickers ? ' app--compact-pickers' : ''}${insightsOpen ? ' app--insights-open' : ''}${adjustmentsOpen ? ' app--adjustments-open' : ''}${historyOpen ? ' app--history-open' : ''}${favoritesOpen ? ' app--favorites-open' : ''}${visionOpen ? ' app--vision-open' : ''}`}
       data-count={swatches.length}
+      data-color-name-list={COLOR_NAME_LIST_VARIANT}
       style={appStyle}
       onClickCapture={handleClickCapture}
     >

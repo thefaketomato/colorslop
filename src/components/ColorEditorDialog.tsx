@@ -13,6 +13,7 @@ import {
   type Hsv,
   type Rgb,
 } from '../lib/color'
+import { colorNameForHex } from '../lib/colorNames'
 import type { Swatch } from '../lib/paletteState'
 import {
   RAMP_STEPS,
@@ -322,6 +323,7 @@ export function ColorEditorDialog({
 
   const ramp = useMemo(() => buildRamp(swatch.hex), [swatch.hex])
   const initialHsv = useMemo(() => toDisplayHsv(swatch.hex), [swatch.hex])
+  const draftName = useMemo(() => colorNameForHex(draftHex), [draftHex])
   const rgb = useMemo(() => hexToRgb(draftHex), [draftHex])
   const previewStyle: EditorStyle = {
     '--editor-color': draftHex,
@@ -621,6 +623,9 @@ export function ColorEditorDialog({
           <div className="color-editor-preview" style={previewStyle}>
             <span className="color-editor-preview__swatch" aria-hidden="true">
               <span className="color-editor-preview__aa">Aa</span>
+              <span className="color-editor-preview__name" title={draftName}>
+                {draftName}
+              </span>
               <span className="color-editor-preview__hex">{draftHex}</span>
             </span>
             <div className="color-editor-hex">

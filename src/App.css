@@ -828,6 +828,32 @@
   padding: 92px 8px 80px;
 }
 
+.swatch__color-info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.swatch__name {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0 8px;
+  color: inherit;
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.88;
+}
+
 .swatch__hex {
   appearance: none;
   display: inline-block;
@@ -978,6 +1004,11 @@
     gap: 10px;
   }
 
+  .swatch__name {
+    padding: 0 4px;
+    font-size: 0.72rem;
+  }
+
   .swatch__hex {
     padding: 6px 8px;
     font-size: 1.08rem;
@@ -1000,6 +1031,10 @@
 }
 
 @container (max-width: 164px) {
+  .swatch__name {
+    font-size: 0.68rem;
+  }
+
   .swatch__hex {
     font-size: 1rem;
   }
@@ -1021,6 +1056,15 @@
   .swatch__inner {
     gap: 8px;
     padding-inline: 2px;
+  }
+
+  .swatch__color-info {
+    gap: 2px;
+  }
+
+  .swatch__name {
+    padding: 0 1px;
+    font-size: 0.58rem;
   }
 
   .swatch__reorder {
@@ -1102,6 +1146,20 @@
 .palette--stacked .swatch__move-controls {
   flex-direction: column;
   gap: 1px;
+}
+
+.palette--stacked .swatch__color-info {
+  flex: 1 1 auto;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+
+.palette--stacked .swatch__name {
+  max-width: 100%;
+  padding: 0 4px;
+  font-size: 0.72rem;
+  text-align: left;
 }
 
 .palette--stacked .swatch__hex {
@@ -2147,6 +2205,21 @@
   line-height: 1;
 }
 
+.color-editor-preview__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  font-size: 0.86rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.92;
+}
+
 .color-editor-preview__hex {
   font-family: var(--font-mono);
   font-size: 0.9rem;
@@ -2763,6 +2836,10 @@
 
   .color-editor-preview__swatch {
     flex-basis: 100%;
+  }
+
+  .color-editor-preview__name {
+    font-size: 0.8rem;
   }
 
   .color-editor-hex {
@@ -5534,6 +5611,10 @@
     gap: 8px;
   }
 
+  .palette--stacked .swatch__name {
+    font-size: 0.7rem;
+  }
+
   .palette--stacked .swatch__actions {
     gap: 4px;
   }
@@ -5622,6 +5703,11 @@
     margin-left: -4px;
     padding: 6px 6px;
     font-size: 1rem;
+  }
+
+  .palette--stacked .swatch__name {
+    padding: 0 2px;
+    font-size: 0.66rem;
   }
 
   .palette--stacked .swatch__actions {
