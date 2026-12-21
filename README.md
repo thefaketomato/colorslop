@@ -67,7 +67,7 @@ Not device-tested: Safari on macOS or iOS, and Firefox Android. Known unverified
 | Arrow keys / `Home` / `End` | Move focus between options in an open picker or between RGB/HSV tabs in the color editor; move a focused swatch with `ArrowLeft`/`ArrowRight` (or `ArrowUp`/`ArrowDown`) on its drag handle, or `Alt` + an arrow key from another control inside that swatch |
 | `Tab` | Leave an open picker (it closes) |
 
-Closing a right sidebar, the Generation preferences dialog, the image extraction dialog, or the color editor dialog returns focus to its trigger, but the next `Space` still generates a new palette instead of reopening that UI; the shared one-shot guard clears if focus leaves the trigger or after the trigger is used normally.
+Closing a right sidebar, the Generation preferences dialog, the image extraction dialog, or the color editor dialog returns focus to its trigger, but the next `Space` still generates a new palette instead of reopening that UI; the same applies after finishing inline hex editing with `Enter` or `Esc` (focus returns to the hex button, but the next `Space` generates rather than reopening the editor). The shared one-shot guard clears if focus leaves the trigger or after the trigger is used normally.
 
 ## Color theory
 

@@ -15,6 +15,7 @@ interface PaletteProps {
   onReorder: (fromIndex: number, toIndex: number) => void
   onOpenColorEditor: (id: string, trigger: HTMLButtonElement | null) => void
   onNotify: (message: string) => void
+  focusWithSpaceGuard: (trigger: HTMLElement | null) => void
 }
 
 interface DragSession {
@@ -45,6 +46,7 @@ export function Palette({
   onReorder,
   onOpenColorEditor,
   onNotify,
+  focusWithSpaceGuard,
 }: PaletteProps) {
   const paletteRef = useRef<HTMLElement>(null)
   const sessionRef = useRef<DragSession | null>(null)
@@ -251,6 +253,7 @@ export function Palette({
           onMove={moveSwatch}
           onOpenColorEditor={onOpenColorEditor}
           onNotify={onNotify}
+          focusWithSpaceGuard={focusWithSpaceGuard}
         />
       ))}
       {dropIndicator && (

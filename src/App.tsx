@@ -896,6 +896,7 @@ function App() {
         onReorder={handleReorderSwatches}
         onOpenColorEditor={handleOpenColorEditor}
         onNotify={notify}
+        focusWithSpaceGuard={focusWithSpaceGuard}
       />
 
       {compactPickers && (

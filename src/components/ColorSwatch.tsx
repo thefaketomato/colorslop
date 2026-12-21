@@ -31,6 +31,7 @@ interface ColorSwatchProps {
   onMove: (id: string, delta: -1 | 1) => void
   onOpenColorEditor: (id: string, trigger: HTMLButtonElement | null) => void
   onNotify: (message: string) => void
+  focusWithSpaceGuard: (trigger: HTMLElement | null) => void
 }
 
 type SwatchStyle = CSSProperties & {
@@ -51,6 +52,7 @@ export function ColorSwatch({
   onMove,
   onOpenColorEditor,
   onNotify,
+  focusWithSpaceGuard,
 }: ColorSwatchProps) {
   // Simulation is view-only: the swatch background uses the simulated color
   // while hex labels, editing, copying, and state all keep the original hex.
@@ -67,7 +69,8 @@ export function ColorSwatch({
   const restoreFocusRef = useRef(false)
 
   // Focus and select the hex field when editing starts; return focus to the
-  // hex button when the edit is finished with the keyboard.
+  // hex button when the edit is finished with the keyboard. Arm the shared
+  // Space guard so the next Space generates instead of reopening the editor.
   useEffect(() => {
     if (isEditing) {
       const input = inputRef.current
@@ -77,9 +80,9 @@ export function ColorSwatch({
     }
     if (restoreFocusRef.current) {
       restoreFocusRef.current = false
-      hexButtonRef.current?.focus()
+      focusWithSpaceGuard(hexButtonRef.current)
     }
-  }, [isEditing])
+  }, [isEditing, focusWithSpaceGuard])
 
   const startEditing = () => {
     cancelledRef.current = false

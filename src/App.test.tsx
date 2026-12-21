@@ -356,6 +356,50 @@ describe('hex editing', () => {
     expect(getHexes()).toEqual(original)
   })
 
+  it('generates on Space after finishing inline hex editing with Escape or Enter', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(Math, 'random').mockImplementation(seededRandom(31))
+    renderWithPalette(3)
+
+    // Cancel with Escape: focus returns to the hex button, but the next Space
+    // generates instead of natively reopening the editor.
+    await user.click(screen.getByRole('button', { name: 'Edit color #FF0000' }))
+    expect(screen.getByRole('textbox', { name: 'Hex code for color 1' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    const firstTrigger = screen.getByRole('button', { name: 'Edit color #FF0000' })
+    expect(firstTrigger).toHaveFocus()
+
+    await user.keyboard(' ')
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(firstTrigger).not.toHaveFocus()
+    const afterFirstSpace = getHexes()
+    expect(afterFirstSpace).not.toEqual(['#FF0000', '#00FF00', '#0000FF'])
+
+    // Normal keyboard activation still opens the editor when the trigger is
+    // focused later.
+    const generatedTrigger = screen.getByRole('button', {
+      name: `Edit color ${afterFirstSpace[0]}`,
+    })
+    generatedTrigger.focus()
+    await user.keyboard(' ')
+    const input = screen.getByRole('textbox', { name: 'Hex code for color 1' })
+    expect(input).toHaveFocus()
+
+    // Commit with Enter: the next Space also generates rather than reopening.
+    await user.clear(input)
+    await user.type(input, '#123456{Enter}')
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    const editedTrigger = screen.getByRole('button', { name: 'Edit color #123456' })
+    expect(editedTrigger).toHaveFocus()
+    const afterEdit = getHexes()
+    expect(afterEdit[0]).toBe('#123456')
+
+    await user.keyboard(' ')
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(editedTrigger).not.toHaveFocus()
+    expect(getHexes()).not.toEqual(afterEdit)
+  })
 })
 
 describe('clipboard actions', () => {
