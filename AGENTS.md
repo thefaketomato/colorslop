@@ -8,6 +8,7 @@ Colorslop is a client-only React 19 + Vite 8 + TypeScript 7 palette generator. N
 - `npm test` — full Vitest suite (jsdom). Single file: `npx vitest run src/lib/generator.test.ts`. Single test: `npx vitest run -t "test name"`.
 - `npm run lint` — `oxlint`; keep output clean. It warns on synchronous `setState` inside effects (`react/set-state-in-effect`); prefer derived state.
 - `npm run build` — runs `tsc -b && vite build`; there is no separate typecheck script. `tsconfig.app.json` includes tests, so the build type-checks tests too.
+- Deployment — `.github/workflows/deploy.yml` runs `npm ci`, `npm run lint`, `npm test`, and `npm run build` on Node 22 and deploys `dist/` to GitHub Pages on pushes to `main` and manual `workflow_dispatch` (live at https://colorslop.com/). Pages source is GitHub Actions; there is no `gh-pages` branch, committed `dist/`, or `CNAME` file (the custom domain lives in Pages settings). `vite.config.ts` uses `base: './'` so assets stay relative at both the project Pages URL and the custom domain; keep the base relative.
 - Verify with `npm run lint`, `npm test`, then `npm run build`. Node `>=22.12` is required.
 
 ## Toolchain quirks
