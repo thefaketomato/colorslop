@@ -2,7 +2,7 @@
 
 Future features, bug fixes, and quality work. Shipped items stay here with status `Done` so progress remains visible; new work is added as `Planned` or `Exploring`.
 
-_Last updated: 2026-12-21_
+_Last updated: 2026-12-22_
 
 ## Priorities and statuses
 
@@ -48,6 +48,8 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [F-14](#f-14--pick-a-new-name-for-the-app) | Feature | P3 | Done | Pick a new name for the app |
 | [F-15](#f-15--unified-swatch-color-editor-ramp--picker) | Feature | P2 | Done | Unified swatch color editor (ramp + picker) |
 | [F-16](#f-16--coolors-style-image-picker-variants-and-color-locations) | Feature | P3 | Exploring | Coolors-style image picker variants and color locations |
+| [Q-03](#q-03--publish-the-project-on-github) | Quality | P2 | Planned | Publish the project on GitHub |
+| [Q-04](#q-04--set-up-github-pages-deployment) | Quality | P2 | Planned | Set up GitHub Pages deployment |
 
 ---
 
@@ -337,6 +339,29 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 - New persisted features beyond the existing `colorslop.palette.v1`, `colorslop.history.v1`, and `colorslop.favorites.v1` keys should introduce a centralized storage module with schema versions and migration functions before adding those keys.
 - Keep backward compatibility with existing v1 snapshots (missing `harmony`/`mood` default to Auto) and cover migrations with tests, including corrupted JSON and quota failures.
+
+
+### Q-03 · Publish the project on GitHub
+
+**Priority:** P2 · **Status:** Planned
+
+**Goal:** Put the local Colorslop repository on GitHub as a public hobby project, separately from hosting setup.
+
+- Create a public GitHub repository (tentatively `colorslop`), decide on description/topics and whether to add a license, and add the existing local repo as `origin` without replacing its commit history.
+- Push the existing `main` branch; `dist/`, `node_modules`, logs, and local overrides should remain out of git (`.gitignore` already covers build/dependency artifacts; committed `.env.names-*` files are safe build config).
+- Confirm the full history is present under the `thefaketomato` author and no credentials/secrets were committed.
+- This item only covers publishing the repository; GitHub Pages deployment is tracked separately in Q-04 so the repo can be published before hosting is enabled.
+
+### Q-04 · Set up GitHub Pages deployment
+
+**Priority:** P2 · **Status:** Planned
+
+**Goal:** Automatically build and deploy Colorslop to GitHub Pages on every push to `main`.
+
+- Configure Vite with a relative base (`base: './'`) so assets work at `https://<user>.github.io/colorslop/` and later at a custom domain without another base-path change. No client-side path routing exists, so no 404 fallback is needed.
+- Add `.github/workflows/deploy.yml` using the official Pages actions: checkout, Node 22 (satisfies the `>=22.12` requirement), `npm ci`, `npm run lint`, `npm test`, `npm run build` (or `build:names:full` if the full list is chosen), then upload `dist/` with `actions/upload-pages-artifact` and deploy with `actions/deploy-pages`. Grant `pages: write` and `id-token: write`, use the `github-pages` environment, and add a `pages` concurrency group plus `workflow_dispatch`.
+- Enable **Settings → Pages → Source: GitHub Actions**; verify the first deploy at the project URL (relative assets, fonts, favicon, and `?palette=` share links), then confirm subsequent `main` pushes deploy automatically and manual runs work. Document the deployment in the README.
+- Artifact deployment needs no `gh-pages` branch, committed `dist/`, `.nojekyll`, or runtime server. Optional custom-domain follow-up after the github.io URL works: configure the domain in Pages settings (and optional verification TXT), point Namecheap DNS at GitHub (four A/AAAA records for apex and `www` CNAME to `<user>.github.io`), then enable Enforce HTTPS once the certificate is ready; relative Vite base avoids any rebuild config change.
 
 ---
 
