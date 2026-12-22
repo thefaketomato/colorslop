@@ -405,3 +405,7 @@ The suite covers OKLCH/OKLab conversion, gamut mapping, and ΔE; RGB/HSV convers
 ## Possible next steps
 
 Export formats (CSS/JSON/PNG) for the current palette, image crop/eyedropper refinement, and extraction re-roll variations remain candidates. See [`BACKLOG.md`](BACKLOG.md) for the full backlog.
+
+## License
+
+MIT © 2026 Tomato. See [`LICENSE`](LICENSE).
