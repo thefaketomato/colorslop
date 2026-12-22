@@ -50,7 +50,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [F-16](#f-16--coolors-style-image-picker-variants-and-color-locations) | Feature | P3 | Exploring | Coolors-style image picker variants and color locations |
 | [F-17](#f-17--apply-color-vision-filter-and-show-dual-swatch-values) | Feature | P2 | Planned | Apply color vision filter and show dual swatch values |
 | [Q-03](#q-03--publish-the-project-on-github) | Quality | P2 | Done | Publish the project on GitHub |
-| [Q-04](#q-04--set-up-github-pages-deployment) | Quality | P2 | Planned | Set up GitHub Pages deployment |
+| [Q-04](#q-04--set-up-github-pages-deployment) | Quality | P2 | Done | Set up GitHub Pages deployment |
 
 ---
 
@@ -370,16 +370,16 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### Q-04 · Set up GitHub Pages deployment
 
-**Priority:** P2 · **Status:** Planned — deployment live; awaiting GitHub certificate provisioning
+**Priority:** P2 · **Status:** Done (2026-12-22)
 
 **Delivered**
-- `vite.config.ts` sets `base: './'`; production builds emit relative `./assets/...` and `./favicon.svg` references, verified in local builds and on the deployed site for both the project path and custom domain.
-- `.github/workflows/deploy.yml` deploys on pushes to `main` and `workflow_dispatch` using official Pages actions: `build` job on Node 22 (`actions/checkout@v7`, `actions/setup-node@v7` with npm cache, `npm ci`, `npm run lint`, `npm test`, `npm run build`, `actions/configure-pages@v6`, `actions/upload-pages-artifact@v5` with `dist`), then a separate `deploy` job (`actions/deploy-pages@v5`, `github-pages` environment). Top-level `contents: read`, `pages: write`, and `id-token: write`; `pages` concurrency group with `cancel-in-progress: false`. Splitting build and deploy avoids the `deploy-pages` artifact-visibility race that failed the first single-job run.
-- Enabled **Settings → Pages → Source: GitHub Actions** and configured the custom domain `colorslop.com`. No `gh-pages` branch, committed `dist/`, `.nojekyll`, or `CNAME` file is used.
-- Namecheap DNS updated for the custom domain: four apex A records (`185.199.108.153`–`185.199.111.153`), four apex AAAA records (`2606:50c0:8000::153`–`2606:50c0:8003::153`), and `www` CNAME to `thefaketomato.github.io`; parking/redirect records removed. GitHub Pages health reports both apex and `www` valid, served by Pages, not proxied, and HTTPS-eligible with no CAA error.
-- Verified automatic push deploys, a manual `gh workflow run deploy.yml` run, the project URL at `https://thefaketomato.github.io/colorslop/` before the custom domain was added, and the custom domain over HTTP: HTML, JS, CSS, favicon, all 12 font assets, `www → apex` redirect preserving query strings, and a `?palette=` share link. Verified the live app renders in headless Firefox (normal and shared palette). Set repository homepage to `https://colorslop.com/` and documented deployment in `README.md` and `AGENTS.md`.
-
-**Remaining:** GitHub's custom-domain HTTPS certificate for `colorslop.com`/`www.colorslop.com` is still `authorization_created` well after DNS propagation (including after removing and re-saving the custom domain to restart provisioning). `https_enforced` remains false, so `https://colorslop.com/` does not yet serve the site; HTTP does. Once the certificate state becomes `issued`/`uploaded`, enable Enforce HTTPS, verify apex + `www` + the default Pages redirect, then mark this item Done.
+- `vite.config.ts` sets `base: './'`; production builds emit relative `./assets/...` and `./favicon.svg` references, verified in local builds and on the deployed site at the project path and the custom domain.
+- `.github/workflows/deploy.yml` deploys on pushes to `main` and `workflow_dispatch` using official Pages actions: a `build` job on Node 22 (`actions/checkout@v7`, `actions/setup-node@v7` with npm cache, `npm ci`, `npm run lint`, `npm test`, `npm run build`, `actions/configure-pages@v6`, `actions/upload-pages-artifact@v5` with `dist`), then a separate `deploy` job (`actions/deploy-pages@v5`, `github-pages` environment). Top-level `contents: read`, `pages: write`, and `id-token: write`; `pages` concurrency group with `cancel-in-progress: false`. Splitting build and deploy avoids the `deploy-pages` artifact-visibility race that failed the first single-job run.
+- Enabled **Settings → Pages → Source: GitHub Actions** and configured `colorslop.com` as the custom domain. No `gh-pages` branch, committed `dist/`, `.nojekyll`, or `CNAME` file is used.
+- Namecheap DNS points the custom domain at GitHub Pages: four apex A records (`185.199.108.153`–`185.199.111.153`), four apex AAAA records (`2606:50c0:8000::153`–`2606:50c0:8003::153`), and `www` CNAME to `thefaketomato.github.io`; Namecheap parking/redirect records were removed. GitHub Pages health reports both apex and `www` valid, served by Pages, unproxied, and HTTPS-eligible with no CAA errors.
+- Custom-domain TLS: GitHub’s initial certificate provisioning stayed in `authorization_created` for several hours, including after an API remove/re-add. Removing and re-saving the domain through **Settings → Pages** restarted provisioning; the Let’s Encrypt certificate for `colorslop.com` + `www.colorslop.com` was approved (expires 2027-03-22, auto-renewed) and **Enforce HTTPS** is enabled.
+- Verified automatic push deploys, a manual `gh workflow run deploy.yml` run, HTTPS directly against all four Pages edge IPv4 addresses, the certificate chain/SANs, and the redirect matrix: HTTP apex, HTTP/HTTPS `www`, and `https://thefaketomato.github.io/colorslop/` all redirect to `https://colorslop.com/`, which returns 200 with all JS/CSS/favicon/font assets loading. A `?palette=` share link renders correctly in headless Firefox on the live site.
+- Set repository homepage to `https://colorslop.com/` and documented deployment, relative base, custom-domain DNS, and HTTPS in `README.md` and `AGENTS.md`.
 
 ---
 
