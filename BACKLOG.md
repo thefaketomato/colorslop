@@ -49,7 +49,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [F-15](#f-15--unified-swatch-color-editor-ramp--picker) | Feature | P2 | Done | Unified swatch color editor (ramp + picker) |
 | [F-16](#f-16--coolors-style-image-picker-variants-and-color-locations) | Feature | P3 | Exploring | Coolors-style image picker variants and color locations |
 | [F-17](#f-17--apply-color-vision-filter-and-show-dual-swatch-values) | Feature | P2 | Planned | Apply color vision filter and show dual swatch values |
-| [Q-03](#q-03--publish-the-project-on-github) | Quality | P2 | Planned | Publish the project on GitHub |
+| [Q-03](#q-03--publish-the-project-on-github) | Quality | P2 | Done | Publish the project on GitHub |
 | [Q-04](#q-04--set-up-github-pages-deployment) | Quality | P2 | Planned | Set up GitHub Pages deployment |
 
 ---
@@ -359,13 +359,13 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### Q-03 · Publish the project on GitHub
 
-**Priority:** P2 · **Status:** Planned
+**Priority:** P2 · **Status:** Done (2026-12-22)
 
-**Goal:** Put the local Colorslop repository on GitHub as a public hobby project, separately from hosting setup.
-
-- Create a public GitHub repository (tentatively `colorslop`), decide on description/topics and whether to add a license, and add the existing local repo as `origin` without replacing its commit history.
-- Push the existing `main` branch; `dist/`, `node_modules`, logs, and local overrides should remain out of git (`.gitignore` already covers build/dependency artifacts; committed `.env.names-*` files are safe build config).
-- Confirm the full history is present under the `thefaketomato` author and no credentials/secrets were committed.
+**Delivered**
+- Published the existing local history (no rewrite) to the public repository [`thefaketomato/colorslop`](https://github.com/thefaketomato/colorslop) on `main` over SSH, with `origin` set to `git@github.com:thefaketomato/colorslop.git`.
+- Repository metadata: description *"A local-first, keyboard-friendly color palette generator built with React, Vite, and TypeScript."* and topics `color-palette`, `color-theory`, `oklch`, `accessibility`, `react`, `typescript`, `vite`, and `local-first`.
+- Added an MIT license (copyright 2026 Tomato) with `LICENSE` and a README link, and confirmed GitHub detects the MIT license.
+- Full-history audit found no high-confidence secrets, private keys, `node_modules`, `dist`, or local-only files; only the safe `.env.names-bestof` and `.env.names-full` build config files were ever tracked. All commits are authored by `thefaketomato`.
 - This item only covers publishing the repository; GitHub Pages deployment is tracked separately in Q-04 so the repo can be published before hosting is enabled.
 
 ### Q-04 · Set up GitHub Pages deployment
