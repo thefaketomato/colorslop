@@ -408,14 +408,14 @@ The suite covers OKLCH/OKLab conversion, gamut mapping, and ΔE; RGB/HSV convers
 
 Colorslop is published with GitHub Pages at **[https://colorslop.com/](https://colorslop.com/)**. The default Pages address `https://thefaketomato.github.io/colorslop/` redirects to the custom domain once it is configured.
 
-- **Workflow:** `.github/workflows/deploy.yml` runs on every push to `main` and can be started manually with `workflow_dispatch` from the Actions tab or `gh workflow run deploy.yml`. It installs dependencies on Node 22 with `npm ci`, runs `npm run lint`, `npm test`, and `npm run build` (default `bestof` color-name list), uploads `dist/` with `actions/upload-pages-artifact`, and deploys with `actions/deploy-pages` to the `github-pages` environment. It does not run on pull requests.
+- **Workflow:** `.github/workflows/deploy.yml` runs on every push to `main` and can be started manually with `workflow_dispatch` from the Actions tab or `gh workflow run deploy.yml`. A `build` job installs dependencies on Node 22 with `npm ci`, runs `npm run lint`, `npm test`, and `npm run build` (default `bestof` color-name list), configures Pages, and uploads `dist/` with `actions/upload-pages-artifact`. A separate `deploy` job publishes that artifact with `actions/deploy-pages` to the `github-pages` environment. The jobs are split because uploading and deploying in the same job can hit a known artifact-visibility race. The workflow does not run on pull requests.
 - **Pages source:** repository **Settings → Pages → Source** is **GitHub Actions** (`build_type: workflow`). With an Actions workflow, GitHub Pages does not require or use a `CNAME` file, a `gh-pages` branch, a committed `dist/`, or `.nojekyll`.
 - **Relative base:** `vite.config.ts` sets `base: './'`, so the built `index.html` references `./assets/...` and `./favicon.svg`. The same build works at `/colorslop/`, at the apex domain, and at any future host path without a base-path change. Share links use query parameters on the current origin, so `https://colorslop.com/?palette=...` works identically.
 - **Custom domain and DNS:** `colorslop.com` is configured as the Pages custom domain. At Namecheap, remove the default parking/redirect records for `@` and `www`, then set:
   - `@` **A** records: `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153`
   - `@` **AAAA** records (optional IPv6): `2606:50c0:8000::153`, `2606:50c0:8001::153`, `2606:50c0:8002::153`, `2606:50c0:8003::153`
   - `www` **CNAME** record: `thefaketomato.github.io` (no repository path)
-  - Leave unrelated records such as email TXT/SPF records alone. Once DNS resolves to GitHub Pages and the certificate is issued, enable **Enforce HTTPS** in Pages settings; GitHub redirects `www.colorslop.com` to the configured apex domain.
+  - Leave unrelated records such as email TXT/SPF records alone. Once DNS resolves to GitHub Pages and the certificate is issued, enable **Enforce HTTPS** in Pages settings; GitHub redirects `www.colorslop.com` to the configured apex domain. If DNS was changed after the custom domain was saved and certificate provisioning does not begin, remove and re-save the custom domain in Pages settings to restart provisioning.
 
 ## Possible next steps
 
