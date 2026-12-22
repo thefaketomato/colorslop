@@ -48,6 +48,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [F-14](#f-14--pick-a-new-name-for-the-app) | Feature | P3 | Done | Pick a new name for the app |
 | [F-15](#f-15--unified-swatch-color-editor-ramp--picker) | Feature | P2 | Done | Unified swatch color editor (ramp + picker) |
 | [F-16](#f-16--coolors-style-image-picker-variants-and-color-locations) | Feature | P3 | Exploring | Coolors-style image picker variants and color locations |
+| [F-17](#f-17--apply-color-vision-filter-and-show-dual-swatch-values) | Feature | P2 | Planned | Apply color vision filter and show dual swatch values |
 | [Q-03](#q-03--publish-the-project-on-github) | Quality | P2 | Planned | Publish the project on GitHub |
 | [Q-04](#q-04--set-up-github-pages-deployment) | Quality | P2 | Planned | Set up GitHub Pages deployment |
 
@@ -284,6 +285,18 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 - **Color locations overlay:** Assign pixels to final palette colors (Coolors uses nearest Euclidean RGB; Colorslop could use OKLab/ΔE_OK), record normalized representative coordinates for each color, and place markers over a larger image preview. Coolors picks a random matching pixel per color and syncs marker/swatch hover, but locations are representative pixels rather than spatial clusters. Keep markers derived from the image and dialog-only; never persist them in palette state, URL, history, or favorites.
 - **Optional manual eyedropper:** Coolors lets users drag a marker to sample the actual image pixel under the pointer and update that color/location; if adopted, edits remain draft-only until the existing explicit Apply action and never bypass locks/undo.
 - **Constraints:** Processing stays local/offline; previews, slider variants, and marker edits touch no palette/URL/storage/undo state; Apply remains one undoable action; cover pure extraction/location math and dialog interactions with tests.
+
+
+### F-17 · Apply color vision filter and show dual swatch values
+
+**Priority:** P2 · **Status:** Planned
+
+**Goal:** Let users commit the active color vision simulation to the palette and show before/after values per swatch without a persistent banner.
+
+- **Apply simulation:** Add an action to the Color vision sidebar (e.g. `Apply filter to palette`) that replaces swatch colors with the active simulated colors. Clarify lock handling during implementation (likely apply the palette-wide filter consistently or follow existing locked-swatch rules), but committing must use the normal palette mutation path: one undo snapshot, one durable history record (`colorslop.history.v1`), URL and `localStorage` sync, preserved harmony/mood, and an announcement toast. Automatically set the color vision simulation back to `off` after applying; identity/no-op simulations should not add history.
+- **Remove the banner:** Remove the persistent `ColorVisionBanner` region that appears in normal flow above the palette. Active simulation stays visible through the sidebar trigger/panel, cursor/swatch treatment, and the panel's `Exit simulation` control; update layout docs/tests that assume the banner sits between topbar and palette. Exiting simulation remains non-destructive and does not change the active sidebar.
+- **Dual swatch values:** While a simulation is active, show both the original hex and the altered/simulated hex in each swatch simultaneously (clear labels/visual hierarchy, readable contrast against the simulated background). Keep accessible names and copy actions unambiguous about which value is original vs altered; the simulation remains view-only until explicit Apply, and the color editor/ramp continue to use original values unless specified otherwise.
+- **Coverage:** Add tests for applying simulation colors (undo, durable history, URL/storage sync, harmony/mood, reset to Off), lock behavior, no-op handling, banner removal, and dual original/altered values across all vision modes and responsive layouts.
 
 ---
 
