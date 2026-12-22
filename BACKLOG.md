@@ -370,14 +370,16 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### Q-04 · Set up GitHub Pages deployment
 
-**Priority:** P2 · **Status:** Planned
+**Priority:** P2 · **Status:** Planned — deployment live; awaiting GitHub certificate provisioning
 
-**Goal:** Automatically build and deploy Colorslop to GitHub Pages on every push to `main`.
+**Delivered**
+- `vite.config.ts` sets `base: './'`; production builds emit relative `./assets/...` and `./favicon.svg` references, verified in local builds and on the deployed site for both the project path and custom domain.
+- `.github/workflows/deploy.yml` deploys on pushes to `main` and `workflow_dispatch` using official Pages actions: `build` job on Node 22 (`actions/checkout@v7`, `actions/setup-node@v7` with npm cache, `npm ci`, `npm run lint`, `npm test`, `npm run build`, `actions/configure-pages@v6`, `actions/upload-pages-artifact@v5` with `dist`), then a separate `deploy` job (`actions/deploy-pages@v5`, `github-pages` environment). Top-level `contents: read`, `pages: write`, and `id-token: write`; `pages` concurrency group with `cancel-in-progress: false`. Splitting build and deploy avoids the `deploy-pages` artifact-visibility race that failed the first single-job run.
+- Enabled **Settings → Pages → Source: GitHub Actions** and configured the custom domain `colorslop.com`. No `gh-pages` branch, committed `dist/`, `.nojekyll`, or `CNAME` file is used.
+- Namecheap DNS updated for the custom domain: four apex A records (`185.199.108.153`–`185.199.111.153`), four apex AAAA records (`2606:50c0:8000::153`–`2606:50c0:8003::153`), and `www` CNAME to `thefaketomato.github.io`; parking/redirect records removed. GitHub Pages health reports both apex and `www` valid, served by Pages, not proxied, and HTTPS-eligible with no CAA error.
+- Verified automatic push deploys, a manual `gh workflow run deploy.yml` run, the project URL at `https://thefaketomato.github.io/colorslop/` before the custom domain was added, and the custom domain over HTTP: HTML, JS, CSS, favicon, all 12 font assets, `www → apex` redirect preserving query strings, and a `?palette=` share link. Verified the live app renders in headless Firefox (normal and shared palette). Set repository homepage to `https://colorslop.com/` and documented deployment in `README.md` and `AGENTS.md`.
 
-- Configure Vite with a relative base (`base: './'`) so assets work at `https://<user>.github.io/colorslop/` and later at a custom domain without another base-path change. No client-side path routing exists, so no 404 fallback is needed.
-- Add `.github/workflows/deploy.yml` using the official Pages actions: checkout, Node 22 (satisfies the `>=22.12` requirement), `npm ci`, `npm run lint`, `npm test`, `npm run build` (or `build:names:full` if the full list is chosen), then upload `dist/` with `actions/upload-pages-artifact` and deploy with `actions/deploy-pages`. Grant `pages: write` and `id-token: write`, use the `github-pages` environment, and add a `pages` concurrency group plus `workflow_dispatch`.
-- Enable **Settings → Pages → Source: GitHub Actions**; verify the first deploy at the project URL (relative assets, fonts, favicon, and `?palette=` share links), then confirm subsequent `main` pushes deploy automatically and manual runs work. Document the deployment in the README.
-- Artifact deployment needs no `gh-pages` branch, committed `dist/`, `.nojekyll`, or runtime server. Optional custom-domain follow-up after the github.io URL works: configure the domain in Pages settings (and optional verification TXT), point Namecheap DNS at GitHub (four A/AAAA records for apex and `www` CNAME to `<user>.github.io`), then enable Enforce HTTPS once the certificate is ready; relative Vite base avoids any rebuild config change.
+**Remaining:** GitHub's custom-domain HTTPS certificate for `colorslop.com`/`www.colorslop.com` is still `authorization_created` well after DNS propagation (including after removing and re-saving the custom domain to restart provisioning). `https_enforced` remains false, so `https://colorslop.com/` does not yet serve the site; HTTP does. Once the certificate state becomes `issued`/`uploaded`, enable Enforce HTTPS, verify apex + `www` + the default Pages redirect, then mark this item Done.
 
 ---
 
