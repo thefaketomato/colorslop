@@ -68,6 +68,7 @@ import {
 } from './lib/layout'
 import { buildPaletteUrl } from './lib/urlState'
 import './App.css'
+import brandMarkUrl from './assets/brand-mark.svg'
 
 interface ToastState {
   id: number
@@ -832,11 +833,7 @@ function App() {
         <header className={`topbar${compactPickers ? ' topbar--compact-pickers' : ''}`}>
         <div className="brand">
           <span className="brand__mark" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-            <i />
-            <i />
+            <img src={brandMarkUrl} alt="" />
           </span>
           <span className="brand__name">Colorslop</span>
         </div>
