@@ -5711,6 +5711,10 @@
 }
 
 @container stage (min-width: 561px) and (max-width: 650px) {
+  .toolbar {
+    gap: 0;
+  }
+
   .btn--generate {
     width: 34px;
     padding: 0;

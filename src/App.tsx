@@ -10,6 +10,7 @@ import {
   ImagePlus,
   Link as LinkIcon,
   Plus,
+  Redo2,
   Settings,
   SlidersHorizontal,
   Star,
@@ -96,6 +97,7 @@ function App() {
     swatches,
     settings,
     canUndo,
+    canRedo,
     canAdd,
     canRemove,
     generate,
@@ -115,6 +117,7 @@ function App() {
     setHarmony,
     setMood,
     undo,
+    redo,
   } = usePalette(preferences)
   const { favorites, saveFavorite, updateFavorite, deleteFavorite, importFavorites } =
     useFavorites()
@@ -350,6 +353,11 @@ function App() {
     undo()
   }, [resetAdjustments, undo])
 
+  const handleRedo = useCallback(() => {
+    resetAdjustments()
+    redo()
+  }, [redo, resetAdjustments])
+
   const handleRestoreHistory = useCallback(
     (record: PaletteHistoryRecord) => {
       if (restoreHistory(record)) notify('Palette restored from history')
@@ -584,9 +592,13 @@ function App() {
       if (activePicker !== null || extractOpen || editorOpen || preferencesOpen) return
 
       const key = event.key.toLowerCase()
-      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && key === 'z') {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && key === 'z') {
         event.preventDefault()
-        handleUndo()
+        if (event.shiftKey) {
+          handleRedo()
+        } else {
+          handleUndo()
+        }
         return
       }
 
@@ -607,9 +619,18 @@ function App() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [activePicker, extractOpen, handleGenerate, handleUndo, preferencesOpen, editorOpen])
+  }, [
+    activePicker,
+    extractOpen,
+    handleGenerate,
+    handleRedo,
+    handleUndo,
+    preferencesOpen,
+    editorOpen,
+  ])
 
   const undoShortcut = detectApplePlatform() ? '⌘Z' : 'Ctrl+Z'
+  const redoShortcut = detectApplePlatform() ? '⇧⌘Z' : 'Ctrl+Shift+Z'
 
   const harmonyPicker = (
     <StylePicker
@@ -802,6 +823,20 @@ function App() {
     </button>
   )
 
+  const redoButton = (
+    <button
+      type="button"
+      className="btn btn--icon"
+      onClick={handleRedo}
+      disabled={!canRedo}
+      aria-label="Redo last change"
+      title={canRedo ? `Redo (${redoShortcut})` : 'Nothing to redo'}
+      aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z"
+    >
+      <Redo2 size={18} strokeWidth={2.2} aria-hidden="true" />
+    </button>
+  )
+
   const shareButton = (
     <button
       type="button"
@@ -848,6 +883,7 @@ function App() {
               {adjustmentsButton}
               {insightsButton}
               {undoButton}
+              {redoButton}
               {shareButton}
             </div>
             <div className="picker-row">
@@ -873,6 +909,7 @@ function App() {
               {adjustmentsButton}
               {insightsButton}
               {undoButton}
+              {redoButton}
               {shareButton}
             </div>
             {preferencesButton}

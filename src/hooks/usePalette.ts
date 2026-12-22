@@ -46,7 +46,7 @@ function readInitialState(preferences: GenerationPreferences) {
 
 export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFERENCES) {
   const [state, dispatch] = useReducer(paletteReducer, preferences, readInitialState)
-  const { swatches, settings, history } = state
+  const { swatches, settings, history, future } = state
   const [paletteHistory, setPaletteHistory] = useState<PaletteHistoryRecord[]>(() =>
     typeof window === 'undefined' ? [] : readStoredHistory(),
   )
@@ -360,10 +360,15 @@ export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFEREN
     dispatch({ type: 'undo' })
   }, [])
 
+  const redo = useCallback(() => {
+    dispatch({ type: 'redo' })
+  }, [])
+
   return {
     swatches,
     settings,
     canUndo: history.length > 0,
+    canRedo: future.length > 0,
     canAdd: swatches.length < PALETTE_LIMITS.max,
     canRemove: swatches.length > PALETTE_LIMITS.min,
     paletteHistory,
@@ -383,5 +388,6 @@ export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFEREN
     setHarmony,
     setMood,
     undo,
+    redo,
   }
 }

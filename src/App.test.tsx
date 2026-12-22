@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { STORAGE_KEY } from './config'
+import { HISTORY_STORAGE_KEY, STORAGE_KEY } from './config'
 import { COLOR_NAME_LIST_VARIANT } from './lib/colorNames'
 
 const BASE_PALETTE = [
@@ -227,6 +227,92 @@ describe('generation, locks and undo', () => {
 
     await user.keyboard('{Control>}z{/Control}')
     expect(getHexes()).toEqual(original)
+  })
+
+  it('redoes palette and settings changes with the toolbar and keyboard, syncing URL/storage without recording history', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(3)
+    const getRedo = () => screen.getByRole('button', { name: 'Redo last change' })
+    expect(getRedo()).toBeDisabled()
+    expect(getRedo()).toHaveAttribute('title', 'Nothing to redo')
+    expect(getRedo()).toHaveAttribute('aria-keyshortcuts', 'Control+Shift+Z Meta+Shift+Z')
+
+    await user.click(screen.getByRole('button', { name: 'Harmony: Auto' }))
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Color harmony' })).getByRole('radio', {
+        name: /^Triadic/,
+      }),
+    )
+    const afterHarmony = getHexes()
+    expect(afterHarmony).not.toEqual(original)
+
+    await user.click(screen.getAllByRole('button', { name: /^Edit color #/ })[0])
+    const input = screen.getByRole('textbox', { name: 'Hex code for color 1' })
+    await user.clear(input)
+    await user.type(input, '123456{Enter}')
+    const afterEdit = getHexes()
+    expect(afterEdit).toEqual(['#123456', ...afterHarmony.slice(1)])
+    expect(JSON.parse(window.localStorage.getItem(HISTORY_STORAGE_KEY) ?? '{}').entries).toHaveLength(2)
+
+    await user.click(screen.getByRole('button', { name: 'Undo last change' }))
+    expect(getHexes()).toEqual(afterHarmony)
+    expect(getRedo()).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Undo last change' }))
+    expect(getHexes()).toEqual(original)
+    expect(screen.getByRole('button', { name: 'Harmony: Auto' })).toBeInTheDocument()
+    expect(getUrlParam('harmony')).toBeNull()
+
+    await user.click(getRedo())
+    expect(getHexes()).toEqual(afterHarmony)
+    expect(screen.getByRole('button', { name: 'Harmony: Triadic' })).toBeInTheDocument()
+    expect(getUrlParam('harmony')).toBe('triadic')
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}')).toMatchObject({
+      colors: afterHarmony,
+      harmony: 'triadic',
+      mood: 'auto',
+    })
+    expect(JSON.parse(window.localStorage.getItem(HISTORY_STORAGE_KEY) ?? '{}').entries).toHaveLength(2)
+
+    await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}')
+    expect(getHexes()).toEqual(afterEdit)
+    expect(getUrlPalette()).toBe(afterEdit.map((hex) => hex.slice(1)).join('-'))
+    expect(getRedo()).toBeDisabled()
+    expect(JSON.parse(window.localStorage.getItem(HISTORY_STORAGE_KEY) ?? '{}').entries).toHaveLength(2)
+
+    await user.keyboard('{Control>}z{/Control}')
+    expect(getHexes()).toEqual(afterHarmony)
+    await user.keyboard('{Meta>}{Shift>}z{/Shift}{/Meta}')
+    expect(getHexes()).toEqual(afterEdit)
+  })
+
+  it('keeps redo across lock toggles, preserves current locks on redo, and clears redo after a new action', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(3)
+    await user.click(screen.getByRole('button', { name: 'Generate' }))
+    const generated = getHexes()
+    expect(generated).not.toEqual(original)
+
+    await user.click(screen.getByRole('button', { name: 'Undo last change' }))
+    expect(getHexes()).toEqual(original)
+    const redo = screen.getByRole('button', { name: 'Redo last change' })
+    expect(redo).toBeEnabled()
+
+    await user.click(screen.getAllByRole('button', { name: /^Lock color / })[0])
+    expect(redo).toBeEnabled()
+    await user.click(redo)
+    expect(getHexes()).toEqual(generated)
+    expect(screen.getAllByRole('button', { name: /^Unlock color / })).toHaveLength(1)
+    expect(redo).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: 'Undo last change' }))
+    expect(getHexes()).toEqual(original)
+    expect(redo).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Add a color' }))
+    expect(getHexes()).toHaveLength(4)
+    expect(redo).toBeDisabled()
+    expect(redo).toHaveAttribute('title', 'Nothing to redo')
+    await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}')
+    expect(getHexes()).toHaveLength(4)
   })
 
   it('lets a focused lock button handle Space natively instead of generating', async () => {

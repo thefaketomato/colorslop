@@ -35,7 +35,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [F-07](#f-07--export-import-and-copy-all) | Feature | P2 | Planned | Export, import, and copy all |
 | [F-08](#f-08--saved--favorite-palettes) | Feature | P2 | Done | Saved / favorite palettes |
 | [F-09](#f-09--shade-and-tint-ramps) | Feature | P2 | Done | Shade and tint ramps |
-| [F-10](#f-10--redo-stack) | Feature | P2 | Planned | Redo stack |
+| [F-10](#f-10--redo-stack) | Feature | P2 | Done | Redo stack |
 | [F-11](#f-11--generation-defaults-and-preferences) | Feature | P3 | Done | Generation defaults and preferences |
 | [F-12](#f-12--keyboard-shortcuts-help-overlay) | Feature | P3 | Exploring | Keyboard shortcuts help overlay |
 | [F-13](#f-13--choose-the-harmony-anchor) | Feature | P3 | Exploring | Choose the harmony anchor |
@@ -212,10 +212,13 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### F-10 · Redo stack
 
-**Priority:** P2 · **Status:** Planned
+**Priority:** P2 · **Status:** Done (2026-12-22)
 
-- Add redo (`Shift+Cmd/Ctrl+Z` and toolbar affordance) paired with undo; new actions clear redo; snapshots carry colors + settings with the existing lock-merge semantics.
-- Tests for undo/redo sequences across generation, settings, edits, add/remove, and lock toggles.
+**Delivered**
+- `PaletteState` now tracks redo snapshots in `future` alongside `history` (both in-memory stacks capped at 50). Reducer actions `undo`/`redo` move full `{ swatches, settings }` snapshots between them using the existing lock-merge semantics (surviving swatches keep current locks, restored/new swatches use snapshot locks). New palette/settings actions clear `future`; lock toggles preserve it and settings-only all-locked changes clear it without adding history. `usePalette` exposes `canRedo`/`redo`.
+- App adds a **Redo last change** toolbar button in both desktop and compact rows (disabled-aware, `Redo (Shift+Cmd/Ctrl+Z)` tooltip, `aria-keyshortcuts`) and `Shift+Cmd/Ctrl+Z` keyboard redo alongside `Cmd/Ctrl+Z` undo; both pause during inputs/pickers/dialogs and reset pending adjustment previews. Redo restores colors/count/settings and syncs URL/storage without recording durable history.
+- The 561–650px stage band tightens toolbar gap to 0 so the extra button fits without colliding with the preferences gear.
+- Covered by reducer tests (`paletteState.test.ts`: undo/redo ordering, generation/settings/edits/add/remove/reorder/restoreHistory, lock merge/preservation, lock toggles preserving redo, new-action settings clearing, empty stacks) and integration tests (`App.test.tsx`: toolbar/keyboard shortcuts including Ctrl/Meta+Shift+Z, URL/storage sync, durable history unchanged, redo clearing).
 
 ### F-11 · Generation defaults and preferences
 

@@ -12,7 +12,7 @@ import {
 import type { PaletteState, Swatch } from './paletteState'
 
 function stateFrom(swatches: Swatch[], settings: PaletteSettings = { ...DEFAULT_SETTINGS }): PaletteState {
-  return { swatches, settings, history: [] }
+  return { swatches, settings, history: [], future: [] }
 }
 
 function fixedSwatches(hexes: string[], locked: boolean[] = []): Swatch[] {
@@ -332,13 +332,169 @@ describe('paletteReducer', () => {
     expect(state.history).toHaveLength(0)
   })
 
-  it('caps history at the configured limit', () => {
+  it('redoes settings and color edits in order and stops when the redo stack is empty', () => {
+    let state = stateFrom(fixedSwatches(PALETTE), { harmony: 'triadic', mood: 'vivid' })
+    state = paletteReducer(state, {
+      type: 'applySettings',
+      settings: { harmony: 'analogous', mood: 'vivid' },
+      candidates: CANDIDATES,
+    })
+    const firstId = state.swatches[0].id
+    state = paletteReducer(state, { type: 'setColor', id: firstId, hex: '#123456' })
+
+    expect(state.history).toHaveLength(2)
+    expect(state.future).toHaveLength(0)
+
+    const undoneEdit = paletteReducer(state, { type: 'undo' })
+    expect(undoneEdit.swatches.map((swatch) => swatch.hex)).toEqual(CANDIDATES)
+    expect(undoneEdit.settings).toEqual({ harmony: 'analogous', mood: 'vivid' })
+    expect(undoneEdit.history).toHaveLength(1)
+    expect(undoneEdit.future).toHaveLength(1)
+
+    const undoneSettings = paletteReducer(undoneEdit, { type: 'undo' })
+    expect(undoneSettings.swatches.map((swatch) => swatch.hex)).toEqual(PALETTE)
+    expect(undoneSettings.settings).toEqual({ harmony: 'triadic', mood: 'vivid' })
+    expect(undoneSettings.history).toHaveLength(0)
+    expect(undoneSettings.future).toHaveLength(2)
+
+    const redoneSettings = paletteReducer(undoneSettings, { type: 'redo' })
+    expect(redoneSettings.swatches.map((swatch) => swatch.hex)).toEqual(CANDIDATES)
+    expect(redoneSettings.settings).toEqual({ harmony: 'analogous', mood: 'vivid' })
+    expect(redoneSettings.history).toHaveLength(1)
+    expect(redoneSettings.future).toHaveLength(1)
+
+    const redoneEdit = paletteReducer(redoneSettings, { type: 'redo' })
+    expect(redoneEdit.swatches.map((swatch) => swatch.hex)).toEqual([
+      '#123456',
+      ...CANDIDATES.slice(1),
+    ])
+    expect(redoneEdit.history).toHaveLength(2)
+    expect(redoneEdit.future).toHaveLength(0)
+    expect(paletteReducer(redoneEdit, { type: 'redo' })).toBe(redoneEdit)
+  })
+
+  it('redoes generation, add, remove, and reorder operations', () => {
+    let state = stateFrom(fixedSwatches(['#111111', '#222222']))
+    state = paletteReducer(state, { type: 'generate', candidates: ['#AAAAAA', '#BBBBBB'] })
+    expect(state.swatches.map((swatch) => swatch.hex)).toEqual(['#AAAAAA', '#BBBBBB'])
+
+    const undoneGenerate = paletteReducer(state, { type: 'undo' })
+    expect(undoneGenerate.swatches.map((swatch) => swatch.hex)).toEqual(['#111111', '#222222'])
+    const redoneGenerate = paletteReducer(undoneGenerate, { type: 'redo' })
+    expect(redoneGenerate.swatches.map((swatch) => swatch.hex)).toEqual(['#AAAAAA', '#BBBBBB'])
+
+    state = paletteReducer(redoneGenerate, { type: 'addColor', hex: '#333333' })
+    expect(state.swatches.map((swatch) => swatch.hex)).toEqual(['#AAAAAA', '#BBBBBB', '#333333'])
+    const undoneAdd = paletteReducer(state, { type: 'undo' })
+    expect(undoneAdd.swatches.map((swatch) => swatch.hex)).toEqual(['#AAAAAA', '#BBBBBB'])
+    const redoneAdd = paletteReducer(undoneAdd, { type: 'redo' })
+    expect(redoneAdd.swatches.map((swatch) => swatch.hex)).toEqual(['#AAAAAA', '#BBBBBB', '#333333'])
+
+    state = paletteReducer(redoneAdd, { type: 'removeColor', id: redoneAdd.swatches[0].id })
+    expect(state.swatches.map((swatch) => swatch.hex)).toEqual(['#BBBBBB', '#333333'])
+    const undoneRemove = paletteReducer(state, { type: 'undo' })
+    expect(undoneRemove.swatches.map((swatch) => swatch.hex)).toEqual([
+      '#AAAAAA',
+      '#BBBBBB',
+      '#333333',
+    ])
+
+    state = paletteReducer(undoneRemove, { type: 'reorder', fromIndex: 0, toIndex: 2 })
+    expect(state.swatches.map((swatch) => swatch.hex)).toEqual(['#BBBBBB', '#333333', '#AAAAAA'])
+    const undoneReorder = paletteReducer(state, { type: 'undo' })
+    expect(undoneReorder.swatches.map((swatch) => swatch.hex)).toEqual([
+      '#AAAAAA',
+      '#BBBBBB',
+      '#333333',
+    ])
+    const redoneReorder = paletteReducer(undoneReorder, { type: 'redo' })
+    expect(redoneReorder.swatches.map((swatch) => swatch.hex)).toEqual([
+      '#BBBBBB',
+      '#333333',
+      '#AAAAAA',
+    ])
+  })
+
+  it('preserves current locks through undo and redo while keeping redo available across lock toggles', () => {
+    let state = stateFrom(fixedSwatches(PALETTE))
+    state = paletteReducer(state, { type: 'generate', candidates: CANDIDATES })
+    const generated = state.swatches.map((swatch) => swatch.hex)
+
+    state = paletteReducer(state, { type: 'toggleLock', id: state.swatches[1].id })
+    expect(state.history).toHaveLength(1)
+    expect(state.future).toHaveLength(0)
+
+    const undone = paletteReducer(state, { type: 'undo' })
+    expect(undone.swatches.map((swatch) => swatch.hex)).toEqual(PALETTE)
+    expect(undone.swatches.map((swatch) => swatch.locked)).toEqual([
+      false,
+      true,
+      false,
+      false,
+      false,
+    ])
+    expect(undone.future).toHaveLength(1)
+
+    const lockedAfterUndo = paletteReducer(undone, { type: 'toggleLock', id: undone.swatches[0].id })
+    expect(lockedAfterUndo.future).toHaveLength(1)
+    const redone = paletteReducer(lockedAfterUndo, { type: 'redo' })
+    expect(redone.swatches.map((swatch) => swatch.hex)).toEqual(generated)
+    expect(redone.swatches.map((swatch) => swatch.locked)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+    ])
+    expect(redone.history).toHaveLength(1)
+    expect(redone.future).toHaveLength(0)
+  })
+
+  it('clears redo when a new palette action or settings-only change branches from undo', () => {
+    let state = stateFrom(fixedSwatches(PALETTE))
+    state = paletteReducer(state, { type: 'generate', candidates: CANDIDATES })
+    const undone = paletteReducer(state, { type: 'undo' })
+    expect(undone.future).toHaveLength(1)
+
+    const edited = paletteReducer(undone, {
+      type: 'setColor',
+      id: undone.swatches[0].id,
+      hex: '#010203',
+    })
+    expect(edited.swatches[0].hex).toBe('#010203')
+    expect(edited.future).toHaveLength(0)
+    expect(edited.history).toHaveLength(1)
+
+    const settingsState = paletteReducer(state, { type: 'undo' })
+    const settingsOnly = paletteReducer(settingsState, {
+      type: 'applySettings',
+      settings: TRIADIC,
+      candidates: null,
+    })
+    expect(settingsOnly.settings).toEqual(TRIADIC)
+    expect(settingsOnly.history).toHaveLength(0)
+    expect(settingsOnly.future).toHaveLength(0)
+  })
+
+  it('caps history and redo stacks at the configured limit', () => {
     let state = stateFrom(fixedSwatches(['#111111', '#222222']))
     const id = state.swatches[0].id
     for (let index = 0; index < HISTORY_LIMIT + 10; index += 1) {
       const hex = `#${(index + 1).toString(16).padStart(6, '0').toUpperCase()}`
       state = paletteReducer(state, { type: 'setColor', id, hex })
     }
+    expect(state.history).toHaveLength(HISTORY_LIMIT)
+
+    for (let index = 0; index < HISTORY_LIMIT + 5; index += 1) {
+      state = paletteReducer(state, { type: 'undo' })
+    }
+    expect(state.history).toHaveLength(0)
+    expect(state.future).toHaveLength(HISTORY_LIMIT)
+
+    for (let index = 0; index < HISTORY_LIMIT + 5; index += 1) {
+      state = paletteReducer(state, { type: 'redo' })
+    }
+    expect(state.future).toHaveLength(0)
     expect(state.history).toHaveLength(HISTORY_LIMIT)
   })
 })
@@ -684,6 +840,14 @@ describe('paletteReducer restoreHistory', () => {
     expect(undone.swatches.map((swatch) => swatch.locked)).toEqual(LOCKS)
     expect(undone.settings).toEqual(TRIADIC)
     expect(undone.history).toHaveLength(0)
+    expect(undone.future).toHaveLength(1)
+
+    const redone = paletteReducer(undone, { type: 'redo' })
+    expect(redone.swatches.map((swatch) => swatch.hex)).toEqual(RESTORED)
+    expect(redone.swatches.every((swatch) => !swatch.locked)).toBe(true)
+    expect(redone.settings).toEqual(RESTORED_SETTINGS)
+    expect(redone.history).toHaveLength(1)
+    expect(redone.future).toHaveLength(0)
   })
 
   it('resets locks and records history when restoring the same colors with locked swatches', () => {

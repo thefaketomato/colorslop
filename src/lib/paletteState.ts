@@ -25,6 +25,8 @@ export interface PaletteState {
   settings: PaletteSettings
   /** Snapshots of previous palettes (colors, locks and settings) for undo. */
   history: PaletteHistoryEntry[]
+  /** Snapshots of undone palettes, most recent last, for redo. */
+  future: PaletteHistoryEntry[]
 }
 
 export function createSwatchId(): string {
@@ -118,7 +120,7 @@ export function createInitialState({
     settings = { harmony: initial.harmony, mood: initial.mood }
   }
 
-  return { swatches, settings, history: [] }
+  return { swatches, settings, history: [], future: [] }
 }
 
 export type PaletteAction =
@@ -133,18 +135,49 @@ export type PaletteAction =
   | { type: 'removeColor'; id: string }
   | { type: 'reorder'; fromIndex: number; toIndex: number }
   | { type: 'undo' }
+  | { type: 'redo' }
 
 function cloneSwatches(swatches: Swatch[]): Swatch[] {
   return swatches.map((swatch) => ({ ...swatch }))
 }
 
-function withSnapshot(state: PaletteState): PaletteHistoryEntry[] {
-  const history = state.history.slice(-(HISTORY_LIMIT - 1))
-  history.push({
+function snapshotState(state: PaletteState): PaletteHistoryEntry {
+  return {
     swatches: cloneSwatches(state.swatches),
     settings: { ...state.settings },
-  })
-  return history
+  }
+}
+
+function pushSnapshot(
+  stack: PaletteHistoryEntry[],
+  entry: PaletteHistoryEntry,
+): PaletteHistoryEntry[] {
+  return [...stack.slice(-(HISTORY_LIMIT - 1)), entry]
+}
+
+/** Records the current state for undo and invalidates any redo branch. */
+function withSnapshot(state: PaletteState): Pick<PaletteState, 'history' | 'future'> {
+  return {
+    history: pushSnapshot(state.history, snapshotState(state)),
+    future: [],
+  }
+}
+
+function restoreSnapshot(
+  state: PaletteState,
+  snapshot: PaletteHistoryEntry,
+): Pick<PaletteState, 'swatches' | 'settings'> {
+  // Locks are deliberate user intent: keep the current lock state for
+  // swatches that still exist, and fall back to the snapshot for swatches
+  // that are being restored. Colors and settings come from the snapshot.
+  const currentLocks = new Map(state.swatches.map((swatch) => [swatch.id, swatch.locked]))
+  return {
+    swatches: snapshot.swatches.map((swatch) => ({
+      ...swatch,
+      locked: currentLocks.get(swatch.id) ?? swatch.locked,
+    })),
+    settings: { ...snapshot.settings },
+  }
 }
 
 function applyCandidates(swatches: Swatch[], candidates: readonly string[]): Swatch[] {
@@ -240,7 +273,7 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
       const changed = swatches.some((swatch, index) => swatch.hex !== state.swatches[index].hex)
       if (!changed) return state
 
-      return { ...state, swatches, history: withSnapshot(state) }
+      return { ...state, swatches, ...withSnapshot(state) }
     }
 
     case 'applySettings': {
@@ -249,13 +282,13 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
       // With no unlocked colors, or when the caller has no regenerated
       // candidates, only the settings change and no undo entry is created.
       if (!action.candidates || state.swatches.every((swatch) => swatch.locked)) {
-        return { ...state, settings: { ...action.settings } }
+        return { ...state, settings: { ...action.settings }, future: [] }
       }
 
       return {
         swatches: applyCandidates(state.swatches, action.candidates),
         settings: { ...action.settings },
-        history: withSnapshot(state),
+        ...withSnapshot(state),
       }
     }
 
@@ -287,7 +320,7 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
         )
       if (unchanged) return state
 
-      return { ...state, swatches, history: withSnapshot(state) }
+      return { ...state, swatches, ...withSnapshot(state) }
     }
 
     case 'setColor': {
@@ -299,7 +332,7 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
         swatches: state.swatches.map((swatch) =>
           swatch.id === action.id ? { ...swatch, hex: action.hex } : swatch,
         ),
-        history: withSnapshot(state),
+        ...withSnapshot(state),
       }
     }
 
@@ -321,7 +354,7 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
       })
       if (!changed) return state
 
-      return { ...state, swatches, history: withSnapshot(state) }
+      return { ...state, swatches, ...withSnapshot(state) }
     }
 
     case 'restoreHistory': {
@@ -355,7 +388,7 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
       return {
         swatches,
         settings: { ...action.settings },
-        history: withSnapshot(state),
+        ...withSnapshot(state),
       }
     }
 
@@ -373,7 +406,7 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
       return {
         ...state,
         swatches: [...state.swatches, newSwatch(action.hex)],
-        history: withSnapshot(state),
+        ...withSnapshot(state),
       }
     }
 
@@ -384,7 +417,7 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
       return {
         ...state,
         swatches: state.swatches.filter((swatch) => swatch.id !== action.id),
-        history: withSnapshot(state),
+        ...withSnapshot(state),
       }
     }
 
@@ -407,26 +440,28 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
       const [moved] = swatches.splice(fromIndex, 1)
       if (!moved) return state
       swatches.splice(toIndex, 0, moved)
-      return { ...state, swatches, history: withSnapshot(state) }
+      return { ...state, swatches, ...withSnapshot(state) }
     }
 
     case 'undo': {
       const previous = state.history[state.history.length - 1]
       if (!previous) return state
 
-      // Locks are deliberate user intent: keep the current lock state for
-      // swatches that still exist, and fall back to the snapshot for swatches
-      // that are being restored. Colors and settings come from the snapshot.
-      const currentLocks = new Map(state.swatches.map((swatch) => [swatch.id, swatch.locked]))
-      const restored = previous.swatches.map((swatch) => ({
-        ...swatch,
-        locked: currentLocks.get(swatch.id) ?? swatch.locked,
-      }))
+      return {
+        ...restoreSnapshot(state, previous),
+        history: state.history.slice(0, -1),
+        future: pushSnapshot(state.future, snapshotState(state)),
+      }
+    }
+
+    case 'redo': {
+      const next = state.future[state.future.length - 1]
+      if (!next) return state
 
       return {
-        swatches: restored,
-        settings: { ...previous.settings },
-        history: state.history.slice(0, -1),
+        ...restoreSnapshot(state, next),
+        history: pushSnapshot(state.history, snapshotState(state)),
+        future: state.future.slice(0, -1),
       }
     }
 
