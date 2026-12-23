@@ -19,6 +19,7 @@ export const PALETTE_HISTORY_LIMIT = 100
 export const FAVORITES_STORAGE_KEY = 'colorslop.favorites.v1'
 export const FAVORITES_LIMIT = 200
 export const PREFERENCES_STORAGE_KEY = 'colorslop.preferences.v1'
+export const GITHUB_REPO_URL = 'https://github.com/thefaketomato/colorslop'
 
 /**
  * Pre-rename storage keys. Reads fall back to these only when the matching

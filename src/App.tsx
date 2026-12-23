@@ -17,6 +17,7 @@ import {
   Undo2,
 } from 'lucide-react'
 import { ColorEditorDialog } from './components/ColorEditorDialog'
+import { GitHubMark } from './components/GitHubMark'
 import {
   COLOR_VISION_SIDEBAR_ID,
   ColorVisionPanel,
@@ -38,7 +39,7 @@ import {
 import { INSIGHTS_SIDEBAR_ID, PaletteInsights } from './components/PaletteInsights'
 import { PreferencesDialog } from './components/PreferencesDialog'
 import { StylePicker, type AnchorOption, type PickerKind } from './components/StylePicker'
-import { PALETTE_LIMITS } from './config'
+import { GITHUB_REPO_URL, PALETTE_LIMITS } from './config'
 import { useFavorites } from './hooks/useFavorites'
 import { useImageImport } from './hooks/useImageImport'
 import { usePalette } from './hooks/usePalette'
@@ -733,6 +734,19 @@ function App() {
     </div>
   )
 
+  const githubLink = (
+    <a
+      className="btn btn--icon topbar__github"
+      href={GITHUB_REPO_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="View Colorslop source on GitHub"
+      title="Source code on GitHub — opens in a new tab"
+    >
+      <GitHubMark size={18} />
+    </a>
+  )
+
   const preferencesButton = (
     <button
       ref={preferencesTriggerRef}
@@ -957,7 +971,10 @@ function App() {
               {redoButton}
               {shareButton}
             </div>
-            {preferencesButton}
+            <div className="topbar__utilities">
+              {githubLink}
+              {preferencesButton}
+            </div>
           </>
         )}
       </header>

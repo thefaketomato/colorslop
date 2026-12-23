@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import {
+  GITHUB_REPO_URL,
   HISTORY_STORAGE_KEY,
   PREFERENCES_STORAGE_KEY,
   STORAGE_KEY,
@@ -445,7 +446,8 @@ describe('preferences', () => {
       const initialView = render(<App />)
       expect(getHexes()).toHaveLength(5)
       expect(screen.getByRole('button', { name: 'Harmony: Auto' })).toBeInTheDocument()
-      expect(document.querySelector('.topbar > .preferences-trigger')).not.toBeNull()
+      expect(document.querySelector('.topbar__utilities .preferences-trigger')).not.toBeNull()
+      expect(document.querySelector('.topbar__utilities .topbar__github')).not.toBeNull()
       expect(document.querySelector('.picker-row .preferences-trigger')).toBeNull()
 
       setViewportWidth(560)
@@ -583,5 +585,45 @@ describe('preferences', () => {
     }
     expect(screen.getByRole('button', { name: 'Undo last change' })).toBeDisabled()
     expect(getStoredHistoryEntries()).toHaveLength(1)
+  })
+
+  it('links to the source repository from the desktop topbar and the Preferences dialog on compact layouts', async () => {
+    const user = userEvent.setup()
+    renderWithPalette()
+    const originalWidth = window.innerWidth
+    try {
+      const topbarLink = screen.getByRole('link', {
+        name: 'View Colorslop source on GitHub',
+      })
+      expect(topbarLink).toHaveAttribute('href', GITHUB_REPO_URL)
+      expect(topbarLink).toHaveAttribute('target', '_blank')
+      expect(topbarLink).toHaveAttribute('rel', 'noopener noreferrer')
+      expect(topbarLink.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+
+      const trigger = getPreferencesTrigger()
+      await user.click(trigger)
+      let dialog = getPreferencesDialog()
+      const dialogLink = within(dialog).getByRole('link', {
+        name: 'Source code on GitHub',
+      })
+      expect(dialogLink).toHaveAttribute('href', GITHUB_REPO_URL)
+      expect(dialogLink).toHaveAttribute('target', '_blank')
+      expect(dialogLink).toHaveAttribute('rel', 'noopener noreferrer')
+      expect(dialog).toHaveAttribute('open')
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+      // Compact picker layouts keep four chips; the dialog still carries the link.
+      setViewportWidth(400)
+      expect(
+        screen.queryByRole('link', { name: 'View Colorslop source on GitHub' }),
+      ).not.toBeInTheDocument()
+      await user.click(getPreferencesTrigger())
+      dialog = getPreferencesDialog()
+      expect(
+        within(dialog).getByRole('link', { name: 'Source code on GitHub' }),
+      ).toHaveAttribute('href', GITHUB_REPO_URL)
+    } finally {
+      setViewportWidth(originalWidth)
+    }
   })
 })

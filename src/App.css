@@ -198,17 +198,38 @@
   display: none;
 }
 
-/* Preferences opens a modal from the free right side of the topbar (or as a
-   fourth compact-row trigger below 560px). */
-.topbar > .preferences-trigger {
+/* Utilities live on the free right side of the topbar: GitHub source link
+   plus Preferences. Compact layouts keep only Preferences in the picker row
+   and expose the source link inside the Preferences dialog. */
+.topbar__utilities {
   grid-column: 3;
   justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.topbar__github,
+.topbar__utilities .preferences-trigger {
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.06);
 }
 
-.topbar > .preferences-trigger:hover:not(:disabled) {
+.topbar__github {
+  color: rgba(255, 255, 255, 0.86);
+  text-decoration: none;
+}
+
+.topbar__github:hover,
+.topbar__utilities .preferences-trigger:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+@container stage (max-width: 840px) {
+  .topbar__github {
+    display: none;
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -3434,6 +3455,34 @@
   color: rgba(255, 255, 255, 0.48);
   font-size: 0.72rem;
   line-height: 1.5;
+}
+
+.preferences-source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  margin: -6px 0 0 -8px;
+  padding: 6px 9px;
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 0.75rem;
+  font-weight: 580;
+  line-height: 1.2;
+  text-decoration: none;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.preferences-source-link:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.preferences-source-link:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
 }
 
 .preferences-dialog__footer {

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { MouseEvent as ReactMouseEvent, SyntheticEvent } from 'react'
 import { ChevronDown, Info, Minus, Plus, RotateCcw, X } from 'lucide-react'
-import { PALETTE_LIMITS } from '../config'
+import { GITHUB_REPO_URL, PALETTE_LIMITS } from '../config'
+import { GitHubMark } from './GitHubMark'
 import {
   COLOR_NAME_COUNT,
   COLOR_NAME_LIST_FULL_URL,
@@ -400,6 +401,15 @@ export function PreferencesDialog({
             settings. Display preferences apply locally to all palettes; New palette
             from defaults starts fresh, resets locks, and can be undone.
           </p>
+          <a
+            className="preferences-source-link"
+            href={GITHUB_REPO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <GitHubMark size={15} />
+            <span>Source code on GitHub</span>
+          </a>
         </div>
 
         <footer className="preferences-dialog__footer">
