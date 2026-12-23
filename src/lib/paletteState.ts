@@ -141,7 +141,7 @@ export type PaletteAction =
   | { type: 'applyExtraction'; extracted: string[]; targetCount: number }
   | { type: 'setColor'; id: string; hex: string }
   | { type: 'applyColors'; colors: string[] }
-  | { type: 'restoreHistory'; colors: string[]; settings: PaletteSettings }
+  | { type: 'restoreHistory'; colors: string[]; settings: PaletteSettings; anchorIndex?: number | null }
   | { type: 'toggleLock'; id: string }
   | { type: 'addColor'; hex: string }
   | { type: 'removeColor'; id: string }
@@ -430,11 +430,15 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
         colors.push(hex)
       }
 
+      const nextAnchor = isValidAnchorIndex(action.anchorIndex, colors.length)
+        ? action.anchorIndex
+        : null
       const currentColors = state.swatches.map((swatch) => swatch.hex)
       const samePalette =
         currentColors.length === colors.length &&
         currentColors.every((hex, index) => hex === colors[index]) &&
-        settingsEqual(state.settings, action.settings)
+        settingsEqual(state.settings, action.settings) &&
+        state.anchorIndex === nextAnchor
       if (samePalette && state.swatches.every((swatch) => !swatch.locked)) return state
 
       // Restoring from durable history intentionally resets locks and creates
@@ -444,7 +448,7 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
       return {
         swatches,
         settings: { ...action.settings },
-        anchorIndex: null,
+        anchorIndex: nextAnchor,
         ...withSnapshot(state),
       }
     }

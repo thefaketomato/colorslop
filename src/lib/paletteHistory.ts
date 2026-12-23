@@ -193,15 +193,13 @@ function validateHistoryRecord(value: unknown): PaletteHistoryRecord | null {
   }
 }
 
-/**
- * Validates a persisted history snapshot. Malformed JSON, wrong versions,
- * invalid entries, and oversized lists are handled safely; valid entries are
- * kept newest-first up to the cap.
- */
-export function validateHistorySnapshot(value: unknown): PaletteHistoryRecord[] {
-  if (typeof value !== 'object' || value === null) return []
+function collectHistorySnapshot(value: unknown): {
+  entries: PaletteHistoryRecord[]
+  skipped: number
+} | null {
+  if (typeof value !== 'object' || value === null) return null
   const snapshot = value as Record<string, unknown>
-  if (snapshot.version !== 1 || !Array.isArray(snapshot.entries)) return []
+  if (snapshot.version !== 1 || !Array.isArray(snapshot.entries)) return null
 
   const entries: PaletteHistoryRecord[] = []
   const seenIds = new Set<string>()
@@ -212,7 +210,109 @@ export function validateHistorySnapshot(value: unknown): PaletteHistoryRecord[] 
     entries.push(record)
     if (entries.length >= PALETTE_HISTORY_LIMIT) break
   }
-  return entries
+  return { entries, skipped: snapshot.entries.length - entries.length }
+}
+
+/**
+ * Validates a persisted history snapshot. Malformed JSON, wrong versions,
+ * invalid entries, and oversized lists are handled safely; valid entries are
+ * kept newest-first up to the cap.
+ */
+export function validateHistorySnapshot(value: unknown): PaletteHistoryRecord[] {
+  return collectHistorySnapshot(value)?.entries ?? []
+}
+
+export type ParseHistoryResult =
+  | { ok: true; entries: PaletteHistoryRecord[]; skipped: number }
+  | { ok: false; error: string }
+
+/** Parses an already-parsed history snapshot object with validation counts. */
+export function parseHistorySnapshot(value: unknown): ParseHistoryResult {
+  const collected = collectHistorySnapshot(value)
+  if (!collected) return { ok: false, error: 'Unsupported history file.' }
+  return { ok: true, entries: collected.entries, skipped: collected.skipped }
+}
+
+/** Parses a standalone history JSON file (`{ version: 1, entries }`). */
+export function parseHistoryJson(raw: string): ParseHistoryResult {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return { ok: false, error: 'Invalid JSON file.' }
+  }
+  return parseHistorySnapshot(parsed)
+}
+
+export function serializeHistory(entries: readonly PaletteHistoryRecord[]): string {
+  const snapshot: PaletteHistorySnapshot = {
+    version: 1,
+    entries: entries.slice(0, PALETTE_HISTORY_LIMIT),
+  }
+  return JSON.stringify(snapshot, null, 2)
+}
+
+function recordsDuplicateContent(
+  first: PaletteHistoryRecord,
+  second: PaletteHistoryRecord,
+): boolean {
+  return (
+    first.harmony === second.harmony &&
+    first.mood === second.mood &&
+    first.createdAt === second.createdAt &&
+    first.colors.length === second.colors.length &&
+    first.colors.every((hex, index) => hex === second.colors[index])
+  )
+}
+
+/** Counts how imported history entries would merge before the storage cap is applied. */
+export function summarizeHistoryMerge(
+  existing: readonly PaletteHistoryRecord[],
+  imported: readonly PaletteHistoryRecord[],
+): { added: number; duplicates: number } {
+  const known = [...existing]
+  let added = 0
+  let duplicates = 0
+  for (const rawItem of imported) {
+    const item = validateHistoryRecord(rawItem)
+    if (!item) continue
+    if (
+      known.some((entry) => entry.id === item.id) ||
+      known.some((entry) => recordsDuplicateContent(entry, item))
+    ) {
+      duplicates += 1
+      continue
+    }
+    known.push(item)
+    added += 1
+  }
+  return { added, duplicates }
+}
+
+/**
+ * Merges imported history entries with existing ones. Duplicate ids and exact
+ * duplicate records are skipped; the result is newest-first and capped.
+ */
+export function mergeHistoryEntries(
+  existing: readonly PaletteHistoryRecord[],
+  imported: readonly PaletteHistoryRecord[],
+): PaletteHistoryRecord[] {
+  const merged: PaletteHistoryRecord[] = [...existing]
+  for (const rawItem of imported) {
+    const item = validateHistoryRecord(rawItem)
+    if (!item) continue
+    if (
+      merged.some((entry) => entry.id === item.id) ||
+      merged.some((entry) => recordsDuplicateContent(entry, item))
+    ) {
+      continue
+    }
+    merged.push(item)
+  }
+  return merged
+    .slice()
+    .sort((first, second) => second.createdAt - first.createdAt)
+    .slice(0, PALETTE_HISTORY_LIMIT)
 }
 
 function defaultStorage(): StorageLike | null {

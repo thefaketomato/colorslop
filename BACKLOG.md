@@ -32,7 +32,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [F-04](#f-04--palette-adjustments-hue-saturation-brightness-temperature) | Feature | P1 | Done | Palette adjustments: hue, saturation, brightness, temperature |
 | [F-05](#f-05--palette-history-viewer) | Feature | P1 | Done | Palette history viewer |
 | [F-06](#f-06--drag-to-reorder-swatches) | Feature | P2 | Done | Drag to reorder swatches |
-| [F-07](#f-07--export-import-and-copy-all) | Feature | P2 | Planned | Export, import, and copy all |
+| [F-07](#f-07--export-import-and-copy-all) | Feature | P2 | Done | Export, import, and copy all |
 | [F-08](#f-08--saved--favorite-palettes) | Feature | P2 | Done | Saved / favorite palettes |
 | [F-09](#f-09--shade-and-tint-ramps) | Feature | P2 | Done | Shade and tint ramps |
 | [F-10](#f-10--redo-stack) | Feature | P2 | Done | Redo stack |
@@ -177,11 +177,15 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### F-07 · Export, import, and copy all
 
-**Priority:** P2 · **Status:** Planned
+**Priority:** P2 · **Status:** Done (2026-12-23)
 
-- Export current palette + harmony/mood as: CSS custom properties, JSON (versioned schema), and downloadable palette card (SVG, plus PNG render); optional "copy all hex".
-- Import JSON with validation, preview, and undoable apply; reject malformed/out-of-range files gracefully.
-- Keep all exports client-side; tests for serializers/validators and download triggers.
+**Delivered**
+- **Modal hub (`ExportImportDialog.tsx`):** the toolbar’s Copy link button became **Export** (same `.btn--share` slot/responsive label, accessible name `Export and import palette`) and opens a native **Export & import** modal with Export/Import tabs, inline status (`role="status"`), keyboard tab/tablist navigation, Esc/backdrop/Close dismissal, focus return + Space guard through `focusWithSpaceGuard`, and paused global shortcuts/image import. Copy link, Copy all hex, and all copy/download feedback live inside the modal so they remain visible above the backdrop.
+- **Pick-and-choose export:** Export tab shows current palette summary + Copy link/Copy all hex, **Palette / Favorites / Palette history** checkboxes (Palette default checked, empty libraries disabled, Select all/Clear), and adapts actions/previews to the selection. Single entities download standalone schemas: palette JSON `{version:1,colors,harmony,mood,anchor?}` (optional 1-based anchor), favorites `{version:1,entries}` as `colorslop-favorites.json`, history `{version:1,entries}` as `colorslop-history.json`. Multiple selected entities produce one `colorslop-backup.json` (`kind:'colorslop-backup'`) containing only selected sections. Palette-only export adds CSS custom properties (`--palette-N`, copy/download `.css`) and a 1600×1000 palette card (live SVG preview, `.svg` download, client canvas PNG rasterization via `paletteCardPng.ts`).
+- **Pure export/import modules:** `paletteExport.ts` serializes palette JSON/CSS/all-hex/SVG card/backup, detects combined vs legacy standalone palette/favorites/history files, validates each section independently with clear errors, and builds import previews; `paletteCardPng.ts` rasterizes the SVG to PNG; `download.ts` centralizes file reading, object-URL downloads, and data-URL text fallback (favorites sidebar refactored to use it). `paletteHistory.ts` gained serialize/parse/merge/summarize helpers; `favorites.ts` gained merge summaries.
+- **Import flow with selection:** Import tab accepts file picker, drag/drop, or pasted JSON. Preview lists only sections present in the file, validates each independently (invalid backup sections show inline errors while valid ones remain selectable), shows palette details/anchor and favorites/history new-duplicate-skipped counts, and defaults valid importable sections to checked. **Import selected** applies only checked sections: palette uses new `usePalette.importPalette` → reducer `restoreHistory` with optional `anchorIndex` (resets locks, one undo snapshot, durable history, URL/storage sync, closes modal, `Imported palette` toast; undo restores previous palette/settings/anchor/locks); favorites merge with existing via `mergeFavoriteEntries`; history merges newest-first via new `mergeHistoryEntries` (dedupe ids/exact records, cap 100) without touching active palette/URL/undo. Combined imports apply all checked parts and toast the summary; standalone/favorites-only/history-only imports leave unrelated state untouched.
+- **Preserved existing favorites sidebar tools:** Export/Import buttons in the Favorites sidebar remain as quick shortcuts using the same serializers/parsers/download helper; History sidebar updates live when history is imported and its Current badge refreshes.
+- **Coverage/docs:** `paletteExport.test.ts` (serializers, selection combos, backups, card SVG 2/5/16, validation/detection, history helpers), `download.test.ts` (object URL/blob/data fallback/file read), `paletteCardPng.test.ts` (mocked image/canvas success/failure), `AppExportImport.test.tsx` (open/copy/link/all-hex/formats/SVG/PNG downloads, status failures, selection combos/Select all/Clear, preview-before-apply, palette import undo/anchor/URL/storage/locks, invalid files, partial combined imports, favorites/history standalone + paste, modal shortcuts/Esc/backdrop/tabs/focus). README (features, Export and import section, schemas, architecture/tests), AGENTS, BACKLOG updated; Firefox real-browser checks at desktop/mobile confirmed modal layout, card preview, copy/download, and actual canvas PNG generation (image/png ~53 KB).
 
 ### F-08 · Saved / favorite palettes
 

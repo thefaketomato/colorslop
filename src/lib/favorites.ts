@@ -216,6 +216,42 @@ export function filterFavoriteEntries(
   })
 }
 
+function sameFavoritePalette(
+  first: Pick<FavoritePalette, 'colors' | 'harmony' | 'mood'>,
+  second: Pick<FavoritePalette, 'colors' | 'harmony' | 'mood'>,
+): boolean {
+  return (
+    first.harmony === second.harmony &&
+    first.mood === second.mood &&
+    first.colors.length === second.colors.length &&
+    first.colors.every((hex, index) => hex === second.colors[index])
+  )
+}
+
+/** Counts how imported favorites would merge before the storage cap is applied. */
+export function summarizeFavoriteMerge(
+  existing: readonly FavoritePalette[],
+  imported: readonly FavoritePalette[],
+): { added: number; duplicates: number } {
+  const known = [...existing]
+  let added = 0
+  let duplicates = 0
+  for (const rawItem of imported) {
+    const item = validateFavorite(rawItem)
+    if (!item) continue
+    if (
+      known.some((entry) => entry.id === item.id) ||
+      known.some((entry) => sameFavoritePalette(entry, item))
+    ) {
+      duplicates += 1
+      continue
+    }
+    known.push(item)
+    added += 1
+  }
+  return { added, duplicates }
+}
+
 /** Merges imported favorites with existing ones, skipping duplicate ids/palettes. */
 export function mergeFavoriteEntries(
   existing: readonly FavoritePalette[],
@@ -225,15 +261,9 @@ export function mergeFavoriteEntries(
   for (const rawItem of imported) {
     const item = validateFavorite(rawItem)
     if (!item) continue
-    if (merged.some((entry) => entry.id === item.id)) continue
     if (
-      merged.some(
-        (entry) =>
-          entry.harmony === item.harmony &&
-          entry.mood === item.mood &&
-          entry.colors.length === item.colors.length &&
-          entry.colors.every((hex, index) => hex === item.colors[index]),
-      )
+      merged.some((entry) => entry.id === item.id) ||
+      merged.some((entry) => sameFavoritePalette(entry, item))
     ) {
       continue
     }

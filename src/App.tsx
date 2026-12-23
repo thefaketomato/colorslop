@@ -2,13 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
 import {
   ChartNoAxesColumn,
-  Check,
   ChevronDown,
   Dices,
+  Download,
   Eye,
   History as HistoryIcon,
   ImagePlus,
-  Link as LinkIcon,
   Plus,
   Redo2,
   Settings,
@@ -17,6 +16,7 @@ import {
   Undo2,
 } from 'lucide-react'
 import { ColorEditorDialog } from './components/ColorEditorDialog'
+import { ExportImportDialog } from './components/ExportImportDialog'
 import { GitHubMark } from './components/GitHubMark'
 import {
   COLOR_VISION_SIDEBAR_ID,
@@ -45,7 +45,6 @@ import { useImageImport } from './hooks/useImageImport'
 import { usePalette } from './hooks/usePalette'
 import { usePreferences } from './hooks/usePreferences'
 import { useSpaceGenerateGuard } from './hooks/useSpaceGenerateGuard'
-import { useTransientFlag } from './hooks/useTransientFlag'
 import { useViewportWidth } from './hooks/useViewportWidth'
 import {
   ZERO_ADJUSTMENTS,
@@ -54,7 +53,6 @@ import {
   type AdjustmentOffsets,
 } from './lib/adjustments'
 import { isChromaticHex, resolveHarmonyAnchor } from './lib/anchor'
-import { copyText } from './lib/clipboard'
 import {
   COLOR_VISION_OPTIONS,
   colorVisionLabel,
@@ -73,7 +71,6 @@ import {
   shouldStackLayout,
   shouldUseCompactPickers,
 } from './lib/layout'
-import { buildPaletteUrl } from './lib/urlState'
 import './App.css'
 import brandMarkUrl from './assets/brand-mark.svg'
 
@@ -119,6 +116,8 @@ function App() {
     paletteHistory,
     restoreHistory,
     restoreFavorite,
+    importPalette,
+    importHistoryEntries,
     newPaletteFromPreferences,
     deleteHistoryEntry,
     clearHistory,
@@ -180,13 +179,15 @@ function App() {
   const [toast, setToast] = useState<ToastState | null>(null)
   const toastTimerRef = useRef<number | null>(null)
   const toastIdRef = useRef(0)
-  const [linkCopied, flashLinkCopied] = useTransientFlag(1600)
   const [extractRequest, setExtractRequest] = useState<ExtractRequest | null>(null)
   const extractIdRef = useRef(0)
   const extractButtonRef = useRef<HTMLButtonElement>(null)
   const [preferencesOpen, setPreferencesOpen] = useState(false)
   const preferencesTriggerRef = useRef<HTMLButtonElement>(null)
   const wasPreferencesOpenRef = useRef(false)
+  const [exportOpen, setExportOpen] = useState(false)
+  const exportTriggerRef = useRef<HTMLButtonElement>(null)
+  const wasExportOpenRef = useRef(false)
   const [editorRequest, setEditorRequest] = useState<{
     swatchId: string
     trigger: HTMLButtonElement | null
@@ -504,28 +505,6 @@ function App() {
     [notify, resetAdjustments, setAnchor],
   )
 
-  const handleCopyLink = async () => {
-    let url = window.location.href
-    try {
-      url = buildPaletteUrl(
-        window.location.href,
-        swatches.map((swatch) => swatch.hex),
-        settings,
-        anchorIndex,
-      )
-    } catch {
-      // Fall back to the current address if URL construction is unavailable.
-    }
-
-    const ok = await copyText(url)
-    if (ok) {
-      flashLinkCopied()
-      notify('Palette link copied')
-    } else {
-      notify("Couldn't copy the link. Copy it from the address bar instead.")
-    }
-  }
-
   const openExtractDialog = useCallback(
     (file: File | null) => {
       if (allLocked) {
@@ -548,6 +527,14 @@ function App() {
   }, [resetAdjustments])
 
   const closePreferences = useCallback(() => setPreferencesOpen(false), [])
+
+  const openExport = useCallback(() => {
+    resetAdjustments()
+    setOpenPicker(null)
+    setExportOpen(true)
+  }, [resetAdjustments])
+
+  const closeExport = useCallback(() => setExportOpen(false), [])
 
   const handleSavePreferences = useCallback(
     (next: Preferences) => {
@@ -577,8 +564,17 @@ function App() {
     }
   }, [focusWithSpaceGuard, preferencesOpen])
 
+  // Return focus to the Export trigger whenever the dialog closes.
+  useEffect(() => {
+    const wasOpen = wasExportOpenRef.current
+    wasExportOpenRef.current = exportOpen
+    if (wasOpen && !exportOpen) {
+      focusWithSpaceGuard(exportTriggerRef.current)
+    }
+  }, [exportOpen, focusWithSpaceGuard])
+
   const imageDropActive = useImageImport({
-    enabled: extractRequest === null && !editorOpen && !preferencesOpen,
+    enabled: extractRequest === null && !editorOpen && !preferencesOpen && !exportOpen,
     onImageFile: (file) => openExtractDialog(file),
     onRejected: notify,
   })
@@ -629,7 +625,9 @@ function App() {
       }
       if (event.defaultPrevented || event.isComposing) return
       // An open picker or modal dialog owns keyboard interaction until it closes.
-      if (activePicker !== null || extractOpen || editorOpen || preferencesOpen) return
+      if (activePicker !== null || extractOpen || editorOpen || preferencesOpen || exportOpen) {
+        return
+      }
 
       const key = event.key.toLowerCase()
       if ((event.metaKey || event.ctrlKey) && !event.altKey && key === 'z') {
@@ -661,6 +659,7 @@ function App() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [
     activePicker,
+    exportOpen,
     extractOpen,
     handleGenerate,
     handleRedo,
@@ -898,18 +897,16 @@ function App() {
 
   const shareButton = (
     <button
+      ref={exportTriggerRef}
       type="button"
       className="btn btn--share"
-      onClick={handleCopyLink}
-      aria-label={linkCopied ? 'Palette link copied' : 'Copy link to this palette'}
-      title="Copy palette link"
+      onClick={openExport}
+      aria-label="Export and import palette"
+      aria-haspopup="dialog"
+      title="Export & import — copy, save, or restore palette data"
     >
-      {linkCopied ? (
-        <Check size={17} strokeWidth={2.6} aria-hidden="true" />
-      ) : (
-        <LinkIcon size={17} strokeWidth={2.2} aria-hidden="true" />
-      )}
-      <span className="btn__label--share">{linkCopied ? 'Link copied' : 'Copy link'}</span>
+      <Download size={17} strokeWidth={2.2} aria-hidden="true" />
+      <span className="btn__label--share">Export</span>
     </button>
   )
 
@@ -1074,6 +1071,21 @@ function App() {
           onSave={handleSavePreferences}
           onCreatePalette={handleCreatePaletteFromDefaults}
           onClose={closePreferences}
+        />
+      )}
+
+      {exportOpen && (
+        <ExportImportDialog
+          colors={swatches.map((swatch) => swatch.hex)}
+          settings={settings}
+          anchorIndex={anchorIndex}
+          favorites={favorites}
+          history={paletteHistory}
+          onImportPalette={importPalette}
+          onImportFavorites={importFavorites}
+          onImportHistory={importHistoryEntries}
+          onNotify={notify}
+          onClose={closeExport}
         />
       )}
 

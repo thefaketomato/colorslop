@@ -586,18 +586,21 @@ describe('clipboard actions', () => {
     expect(copyButton).toHaveAttribute('title', 'Copied!')
   })
 
-  it('copies a shareable link for the current palette', async () => {
+  it('copies a shareable link from the export dialog for the current palette', async () => {
     const user = userEvent.setup()
     const writeText = mockClipboard()
     renderWithPalette(3)
 
-    await user.click(screen.getByRole('button', { name: 'Copy link to this palette' }))
+    await user.click(screen.getByRole('button', { name: 'Export and import palette' }))
+    const dialog = screen.getByRole('dialog', { name: 'Export & import' })
+    await user.click(within(dialog).getByRole('button', { name: 'Copy link' }))
 
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Palette link copied'))
+    await waitFor(() =>
+      expect(within(dialog).getByRole('status')).toHaveTextContent('Palette link copied'),
+    )
     expect(writeText).toHaveBeenCalledTimes(1)
     const copiedUrl = writeText.mock.calls[0][0] as string
     expect(new URL(copiedUrl).searchParams.get('palette')).toBe('FF0000-00FF00-0000FF')
-    expect(screen.getByRole('button', { name: 'Palette link copied' })).toBeInTheDocument()
   })
 
   it('reports when copying is blocked', async () => {
@@ -727,7 +730,9 @@ describe('harmony and mood pickers', () => {
       expect(getUrlParam('harmony')).toBe('triadic')
       expect(getUrlParam('mood')).toBe('vivid')
 
-      await user.click(screen.getByRole('button', { name: 'Copy link to this palette' }))
+      await user.click(screen.getByRole('button', { name: 'Export and import palette' }))
+      const exportDialog = screen.getByRole('dialog', { name: 'Export & import' })
+      await user.click(within(exportDialog).getByRole('button', { name: 'Copy link' }))
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
       const copied = new URL(writeText.mock.calls[0][0] as string)
       expect(copied.searchParams.get('harmony')).toBe('triadic')
@@ -735,6 +740,7 @@ describe('harmony and mood pickers', () => {
       expect(copied.searchParams.get('palette')).toBe(
         afterMood.map((hex) => hex.slice(1)).join('-'),
       )
+      await user.click(within(exportDialog).getByRole('button', { name: 'Close' }))
 
       await user.click(screen.getByRole('button', { name: 'Undo last change' }))
       expect(getHexes()).toEqual(afterHarmony)

@@ -20,6 +20,7 @@ import {
 import {
   clearHistoryEntries,
   deleteHistoryEntry as removeHistoryEntry,
+  mergeHistoryEntries,
   readStoredHistory,
   recordHistoryEntry,
   saveStoredHistory,
@@ -364,7 +365,12 @@ export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFEREN
 
   const restorePaletteRecord = useCallback(
     (
-      record: { colors: readonly string[]; harmony: HarmonyMode; mood: MoodMode },
+      record: {
+        colors: readonly string[]
+        harmony: HarmonyMode
+        mood: MoodMode
+        anchorIndex?: number | null
+      },
       recordInHistory: boolean,
     ): boolean => {
       if (!isHarmonyMode(record.harmony) || !isMoodMode(record.mood)) return false
@@ -377,7 +383,10 @@ export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFEREN
       if (colors.length < PALETTE_LIMITS.min || colors.length > PALETTE_LIMITS.max) return false
 
       const settings = { harmony: record.harmony, mood: record.mood }
-      dispatch({ type: 'restoreHistory', colors, settings })
+      const anchorIndex = isValidAnchorIndex(record.anchorIndex, colors.length)
+        ? record.anchorIndex
+        : null
+      dispatch({ type: 'restoreHistory', colors, settings, anchorIndex })
       if (recordInHistory) recordHistory(colors, settings)
       return true
     },
@@ -402,6 +411,26 @@ export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFEREN
     (record: FavoritePalette): boolean => restorePaletteRecord(record, true),
     [restorePaletteRecord],
   )
+
+  /**
+   * Imports a palette JSON selection as an undoable palette change. Locks
+   * reset to unlocked, one durable history entry is recorded, and an optional
+   * explicit anchor position is preserved (effective once its row is locked).
+   */
+  const importPalette = useCallback(
+    (record: {
+      colors: readonly string[]
+      harmony: HarmonyMode
+      mood: MoodMode
+      anchorIndex?: number | null
+    }): boolean => restorePaletteRecord(record, true),
+    [restorePaletteRecord],
+  )
+
+  /** Merges imported durable history entries without touching the palette/undo. */
+  const importHistoryEntries = useCallback((imported: readonly PaletteHistoryRecord[]) => {
+    setPaletteHistory((entries) => mergeHistoryEntries(entries, imported))
+  }, [])
 
   /**
    * Starts a fresh unlocked palette from the supplied generation defaults.
@@ -464,6 +493,8 @@ export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFEREN
     reorderSwatches,
     restoreHistory,
     restoreFavorite,
+    importPalette,
+    importHistoryEntries,
     newPaletteFromPreferences,
     deleteHistoryEntry,
     clearHistory,

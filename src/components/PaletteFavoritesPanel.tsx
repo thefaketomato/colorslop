@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent, RefObject } from 'react'
 import { Download, Pencil, Search, Star, Trash2, Upload, X } from 'lucide-react'
+import { downloadTextFile, readFileText } from '../lib/download'
 import {
   favoriteMatchesPalette,
   filterFavoriteEntries,
@@ -35,38 +36,6 @@ interface PaletteFavoritesPanelProps {
 
 function favoriteDisplayName(favorite: Pick<FavoritePalette, 'name'>): string {
   return favorite.name.trim() || 'Untitled palette'
-}
-
-function downloadFavorites(entries: readonly FavoritePalette[]): void {
-  const json = serializeFavorites(entries)
-  let url: string
-  let shouldRevoke = false
-  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-    url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
-    shouldRevoke = true
-  } else {
-    url = `data:application/json;charset=utf-8,${encodeURIComponent(json)}`
-  }
-  const link = document.createElement('a')
-  link.href = url
-  link.download = 'colorslop-favorites.json'
-  link.style.display = 'none'
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  if (shouldRevoke && typeof URL.revokeObjectURL === 'function') {
-    URL.revokeObjectURL(url)
-  }
-}
-
-function readFileText(file: File): Promise<string> {
-  if (typeof file.text === 'function') return file.text()
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
-    reader.onerror = () => reject(reader.error ?? new Error('Unable to read file'))
-    reader.readAsText(file)
-  })
 }
 
 export function PaletteFavoritesPanel({
@@ -159,7 +128,11 @@ export function PaletteFavoritesPanel({
 
   const handleExport = () => {
     try {
-      downloadFavorites(favorites)
+      downloadTextFile(
+        'colorslop-favorites.json',
+        serializeFavorites(favorites),
+        'application/json',
+      )
       onNotify('Favorites exported')
     } catch {
       onNotify("Couldn't export favorites")
