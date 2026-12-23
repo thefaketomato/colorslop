@@ -16,6 +16,7 @@ import {
   type OklchColor,
 } from './oklch'
 import {
+  ACHROMATIC_CHROMA,
   generateAdditionalColor,
   generatePalette,
   spacingTarget,
@@ -120,7 +121,9 @@ describe('generatePalette', () => {
       expect(result.colors[2]).toBe(anchor)
       result.colors.forEach((hex, index) => {
         if (index === 2) return
-        const distance = nearestFamilyDistance(hexToOklch(hex).h, anchorHue, offsets)
+        const color = hexToOklch(hex)
+        if (color.c < ACHROMATIC_CHROMA) return
+        const distance = nearestFamilyDistance(color.h, anchorHue, offsets)
         expect(distance, `${harmony} color ${index}`).toBeLessThanOrEqual(tolerance)
       })
     }
@@ -138,8 +141,13 @@ describe('generatePalette', () => {
       random: seededRandom(17),
     })
 
-    for (const hex of result.colors.slice(1)) {
-      expect(hueDistance(hexToOklch(hex).h, anchorHue)).toBeLessThanOrEqual(8)
+    const chromaticGenerated = result.colors
+      .slice(1)
+      .map(hexToOklch)
+      .filter((color) => color.c >= ACHROMATIC_CHROMA)
+    expect(chromaticGenerated.length).toBeGreaterThan(0)
+    for (const color of chromaticGenerated) {
+      expect(hueDistance(color.h, anchorHue)).toBeLessThanOrEqual(8)
     }
   })
 
@@ -162,10 +170,12 @@ describe('generatePalette', () => {
     const occupiedFamilies = new Set<number>()
 
     for (const hex of result.colors) {
-      const distance = nearestFamilyDistance(hexToOklch(hex).h, anchorHue, offsets)
+      const color = hexToOklch(hex)
+      if (color.c < ACHROMATIC_CHROMA) continue
+      const distance = nearestFamilyDistance(color.h, anchorHue, offsets)
       expect(distance).toBeLessThanOrEqual(tolerance)
       const distances = offsets.map((offset) =>
-        Math.abs(signedAngle(signedAngle(hexToOklch(hex).h - anchorHue) - signedAngle(offset))),
+        Math.abs(signedAngle(signedAngle(color.h - anchorHue) - signedAngle(offset))),
       )
       occupiedFamilies.add(distances.indexOf(Math.min(...distances)))
     }
@@ -221,9 +231,14 @@ describe('generatePalette', () => {
       const offsets = harmonyOffsets(result.harmony, 5)
       const tolerance = hueTolerance(result.harmony, 5)
       expect(result.colors[0]).toBe(anchor)
-      for (const hex of result.colors.slice(1)) {
+      const chromaticGenerated = result.colors
+        .slice(1)
+        .map(hexToOklch)
+        .filter((color) => color.c >= ACHROMATIC_CHROMA)
+      expect(chromaticGenerated.length).toBeGreaterThan(0)
+      for (const color of chromaticGenerated) {
         expect(
-          nearestFamilyDistance(hexToOklch(hex).h, anchorHue, offsets),
+          nearestFamilyDistance(color.h, anchorHue, offsets),
           `seed ${seed} ${result.harmony}`,
         ).toBeLessThanOrEqual(tolerance)
       }
@@ -340,38 +355,108 @@ describe('mood tone profiles', () => {
     return values.reduce((sum, value) => sum + value, 0) / values.length
   }
 
-  it('makes Soft lighter than Moody and Vivid more colorful than Soft', () => {
+  function mean(values: number[]): number {
+    return values.reduce((sum, value) => sum + value, 0) / values.length
+  }
+
+  it('keeps Soft lighter and Moody darker, with Vivid more chromatic than Soft', () => {
     const softLightness: number[] = []
     const moodyLightness: number[] = []
-    const vividChroma: number[] = []
     const softChroma: number[] = []
+    const vividChroma: number[] = []
 
-    for (let seed = 1; seed <= 8; seed += 1) {
-      const soft = generatePalette({ swatches: unlocked(6), harmony: 'spectrum', mood: 'soft', random: seededRandom(seed) })
-      const moody = generatePalette({ swatches: unlocked(6), harmony: 'spectrum', mood: 'moody', random: seededRandom(seed) })
-      const vivid = generatePalette({ swatches: unlocked(6), harmony: 'spectrum', mood: 'vivid', random: seededRandom(seed) })
+    for (const harmony of CONCRETE_HARMONIES) {
+      for (let seed = 1; seed <= 4; seed += 1) {
+        const randomFor = (offset: number) =>
+          seededRandom(seed * 131 + harmony.length * 17 + offset)
+        const soft = generatePalette({
+          swatches: unlocked(5),
+          harmony,
+          mood: 'soft',
+          random: randomFor(1),
+        })
+        const moody = generatePalette({
+          swatches: unlocked(5),
+          harmony,
+          mood: 'moody',
+          random: randomFor(2),
+        })
+        const vivid = generatePalette({
+          swatches: unlocked(5),
+          harmony,
+          mood: 'vivid',
+          random: randomFor(3),
+        })
 
-      softLightness.push(average(soft.colors, (color) => color.l))
-      moodyLightness.push(average(moody.colors, (color) => color.l))
-      vividChroma.push(average(vivid.colors, (color) => color.c))
-      softChroma.push(average(soft.colors, (color) => color.c))
+        softLightness.push(average(soft.colors, (color) => color.l))
+        moodyLightness.push(average(moody.colors, (color) => color.l))
+        softChroma.push(average(soft.colors, (color) => color.c))
+        vividChroma.push(average(vivid.colors, (color) => color.c))
+      }
     }
 
-    const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
-    expect(mean(softLightness)).toBeGreaterThan(mean(moodyLightness) + 0.09)
-    expect(mean(vividChroma)).toBeGreaterThan(mean(softChroma) + 0.05)
+    expect(mean(softLightness)).toBeGreaterThan(mean(moodyLightness) + 0.08)
+    expect(mean(vividChroma)).toBeGreaterThan(mean(softChroma) + 0.025)
   })
 
-  it('Balanced spans dark to light and Moody includes a bright accent', () => {
-    const balanced = generatePalette({ swatches: unlocked(8), harmony: 'triadic', mood: 'balanced', random: seededRandom(4) })
-    const lightnesses = balanced.colors.map((hex) => hexToOklch(hex).l)
-    expect(Math.min(...lightnesses)).toBeLessThan(0.45)
-    expect(Math.max(...lightnesses)).toBeGreaterThan(0.78)
+  it('gives every mood true bright anchors, dark/light contrast, and quiet colors', () => {
+    for (const mood of CONCRETE_MOODS) {
+      let brightAnchors = 0
+      let quietColors = 0
+      let total = 0
+      for (const harmony of ['triadic', 'complementary', 'analogous'] as const) {
+        for (let seed = 1; seed <= 4; seed += 1) {
+          const result = generatePalette({
+            swatches: unlocked(5),
+            harmony,
+            mood,
+            random: seededRandom(seed * 71 + harmony.length * 11 + mood.length),
+          })
+          const colors = result.colors.map(hexToOklch)
+          const lightnesses = colors.map((color) => color.l)
+          expect(Math.max(...lightnesses)).toBeGreaterThan(0.86)
+          expect(Math.max(...lightnesses) - Math.min(...lightnesses)).toBeGreaterThan(0.3)
+          total += 1
+          if (Math.max(...lightnesses) > 0.9) brightAnchors += 1
+          if (Math.min(...colors.map((color) => color.c)) < 0.05) quietColors += 1
+        }
+      }
+      expect(brightAnchors / total, mood).toBeGreaterThanOrEqual(0.7)
+      expect(quietColors / total, mood).toBeGreaterThanOrEqual(0.7)
+    }
+  })
 
-    const moody = generatePalette({ swatches: unlocked(5), harmony: 'triadic', mood: 'moody', random: seededRandom(4) })
-    const moodyLightnesses = moody.colors.map((hex) => hexToOklch(hex).l)
-    expect(Math.max(...moodyLightnesses)).toBeGreaterThan(0.78)
-    expect(moodyLightnesses.filter((lightness) => lightness < 0.56).length).toBeGreaterThanOrEqual(3)
+  it('makes Balanced span deep to light and Moody include deep tones plus a bright accent', () => {
+    const balanced = generatePalette({
+      swatches: unlocked(8),
+      harmony: 'triadic',
+      mood: 'balanced',
+      random: seededRandom(4),
+    })
+    const balancedLs = balanced.colors.map((hex) => hexToOklch(hex).l)
+    expect(Math.min(...balancedLs)).toBeLessThan(0.5)
+    expect(Math.max(...balancedLs)).toBeGreaterThan(0.86)
+    expect(Math.max(...balancedLs) - Math.min(...balancedLs)).toBeGreaterThan(0.45)
+
+    const moody = generatePalette({
+      swatches: unlocked(5),
+      harmony: 'triadic',
+      mood: 'moody',
+      random: seededRandom(4),
+    })
+    const moodyLs = moody.colors.map((hex) => hexToOklch(hex).l)
+    expect(Math.min(...moodyLs)).toBeLessThan(0.35)
+    expect(Math.max(...moodyLs)).toBeGreaterThan(0.86)
+    expect(moodyLs.filter((lightness) => lightness < 0.56).length).toBeGreaterThanOrEqual(2)
+
+    const vivid = generatePalette({
+      swatches: unlocked(5),
+      harmony: 'triadic',
+      mood: 'vivid',
+      random: seededRandom(8),
+    })
+    const vividLs = vivid.colors.map((hex) => hexToOklch(hex).l)
+    expect(Math.max(...vividLs) - Math.min(...vividLs)).toBeGreaterThan(0.45)
   })
 })
 
@@ -420,34 +505,41 @@ describe('generateAdditionalColor', () => {
     }
   })
 
-  it('prefers the least-represented hue family in an explicit harmony', () => {
+  it('prefers the least-represented hue family for chromatic additions in an explicit harmony', () => {
     const anchorHue = hexToOklch('#FF0000').h
     const colors = [
       oklchToHex({ l: 0.62, c: 0.17, h: anchorHue }),
       oklchToHex({ l: 0.62, c: 0.14, h: normalizeHue(anchorHue + 120) }),
       oklchToHex({ l: 0.76, c: 0.11, h: normalizeHue(anchorHue + 120) }),
       oklchToHex({ l: 0.55, c: 0.15, h: normalizeHue(anchorHue + 240) }),
+      '#F7F7F7',
     ]
     const actualAnchor = hexToOklch(colors[0]).h
-    const offsets = harmonyOffsets('triadic', 5)
+    const offsets = harmonyOffsets('triadic', colors.length + 1)
+    let chromaticChecks = 0
 
-    for (let seed = 1; seed <= 8; seed += 1) {
+    for (let seed = 1; seed <= 12; seed += 1) {
       const result = generateAdditionalColor({
         colors,
         harmony: 'triadic',
         mood: 'balanced',
         random: seededRandom(seed),
       })
-      const addedHue = hexToOklch(result.hex).h
-      const relative = signedAngle(addedHue - actualAnchor)
+      const added = hexToOklch(result.hex)
+      // Neutral additions (paper/ink) are allowed; chromatic additions must
+      // come from an unrepresented hue family (not the middle 120° family).
+      if (added.c < ACHROMATIC_CHROMA) continue
+      chromaticChecks += 1
+      const relative = signedAngle(added.h - actualAnchor)
       const distances = offsets.map((offset) => Math.abs(signedAngle(relative - signedAngle(offset))))
       const nearest = distances.indexOf(Math.min(...distances))
       expect(nearest, `seed ${seed}`).not.toBe(1)
       expect(distances[nearest]).toBeLessThanOrEqual(25)
     }
+    expect(chromaticChecks).toBeGreaterThan(0)
   })
 
-  it('adds a color within the anchored hue for monochromatic palettes', () => {
+  it('keeps chromatic additions within the anchored hue for monochromatic palettes', () => {
     const base = generatePalette({
       swatches: lockedHexes(['#264653', '#2A9D8F', '#E9C46A']),
       harmony: 'monochromatic',
@@ -455,13 +547,21 @@ describe('generateAdditionalColor', () => {
       random: seededRandom(3),
     })
     const anchorHue = hexToOklch('#264653').h
-    const added = generateAdditionalColor({
-      colors: base.colors,
-      harmony: 'monochromatic',
-      mood: 'balanced',
-      random: seededRandom(8),
-    })
-    expect(hueDistance(hexToOklch(added.hex).h, anchorHue)).toBeLessThanOrEqual(9)
+    const palette = [...base.colors, '#F7F4EF', '#121010']
+    let chromaticChecks = 0
+    for (let seed = 1; seed <= 12; seed += 1) {
+      const added = generateAdditionalColor({
+        colors: palette,
+        harmony: 'monochromatic',
+        mood: 'balanced',
+        random: seededRandom(seed),
+      })
+      const color = hexToOklch(added.hex)
+      if (color.c < ACHROMATIC_CHROMA) continue
+      chromaticChecks += 1
+      expect(hueDistance(color.h, anchorHue)).toBeLessThanOrEqual(9)
+    }
+    expect(chromaticChecks).toBeGreaterThan(0)
   })
 
   it('works with Auto harmony and mood and with a palette of one color', () => {

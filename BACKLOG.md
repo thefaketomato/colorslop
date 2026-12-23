@@ -51,7 +51,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [F-15](#f-15--unified-swatch-color-editor-ramp--picker) | Feature | P2 | Done | Unified swatch color editor (ramp + picker) |
 | [F-16](#f-16--coolors-style-image-picker-variants-and-color-locations) | Feature | P3 | Exploring | Coolors-style image picker variants and color locations |
 | [F-17](#f-17--apply-color-vision-filter-and-show-dual-swatch-values) | Feature | P2 | Done | Apply color vision filter and show dual swatch values |
-| [F-18](#f-18--improve-palette-generation-aesthetic-quality) | Feature | P1 | Exploring | Improve palette generation aesthetic quality |
+| [F-18](#f-18--improve-palette-generation-aesthetic-quality) | Feature | P1 | Done | Improve palette generation aesthetic quality |
 | [Q-03](#q-03--publish-the-project-on-github) | Quality | P2 | Done | Publish the project on GitHub |
 | [Q-04](#q-04--set-up-github-pages-deployment) | Quality | P2 | Done | Set up GitHub Pages deployment |
 
@@ -302,22 +302,14 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### F-18 · Improve palette generation aesthetic quality
 
-**Priority:** P1 · **Status:** Exploring
+**Priority:** P1 · **Status:** Done (2026-12-22)
 
-**Goal:** Investigate why generated palettes still feel less visually pleasing than palettes from [Coolors](https://coolors.co) and identify concrete generator changes that produce consistently attractive palettes without giving up lock anchoring, determinism, or variety.
-
-**Investigation plan**
-- **Build a review baseline:** generate seeded batches covering every harmony × mood and counts 2, 3, 5, 9, and 16 (including Auto harmony/mood), plus locked-color and add-color cases. Compare them side by side with representative Coolors palettes at the same counts and record specific failure patterns rather than relying on vague impressions (for example: muddy mid-tones, flat or uniformly high saturation, weak light/dark hierarchy, hues that are technically spaced but visually clash, weak accents, or Auto repeatedly choosing similar schemes).
-- **Audit the current tonal model first:** measure lightness spread/ordering, chroma distribution, adjacent ΔE_OK, contrast pairs, hue-family balance, and tone-role repetition in generated output. Determine which `toneDeck`/allocation/mood definitions create the least appealing patterns, especially for the default 5-color palette.
-- **Test aesthetic hypotheses with pure, seeded experiments:**
-  - stronger deliberate light↔dark structure and fewer mid-lightness colors, with clear dark/light anchors and accent roles;
-  - coordinated chroma rhythm (support colors vs one or two accents) instead of independent random chroma per swatch;
-  - hue composition and anchor selection that produce pleasing warm/cool balance and avoid visually harsh combinations while keeping all hue families available;
-  - candidate generation plus a pure scoring/filtering step (generate several deterministic candidates, reject poor spacing/contrast, rank by lightness spread, chroma rhythm, hue balance, contrast, and spacing, then pick one) versus improving the existing single-pass role decks;
-  - Auto harmony/mood selection and weights: favor reliably appealing schemes while preserving meaningful variety across repeated generations;
-  - refinements to 5-color role decks and defaults specifically, while keeping smaller/larger counts coherent and locks/add-color behavior anchored.
-- **Guard against overfitting:** keep successive generations diverse, keep explicit harmony/mood controls meaningful, and ensure the same review set shows improvement across moods and counts—not just one showcase palette. Report findings and a proposed generation model before a large rewrite.
-- **Constraints:** stay local/offline; do not copy Coolors palettes/assets or call external services at runtime; keep `generator.ts` pure with an injectable deterministic random source; preserve locks, all-locked no-op behavior, undo/history/URL/storage semantics, valid unique uppercase hex output, and existing harmony/mood labels. Update property tests for every harmony × mood across counts 2, 3, 5, 9, 16 and add-color, add tests for any scoring/metrics helpers, and document the revised color-theory model in `README.md`.
+**Delivered**
+- **Baseline diagnosis (phase 1):** Compared 1,240 current palettes against six supplied Coolors references. Findings: structure capped colors around L 0.30–0.91 (0 palettes above L 0.92, zero white-like colors), Vivid averaged only 0.16 lightness range with all five colors mid-lightness and near-max chroma, near-neutrals averaged 0.81/palette vs 1.83 in references, and chroma CV was 0.44 vs 0.66. Root causes were independent wide-range tone sampling, shuffled role allocation, and no global composition objective.
+- **New tone architecture:** `TONE_ROLES` now spans `ink` (L 0.13–0.24), `deep` (0.24–0.37), `dusk`, `core`, `accent`, `soft`, `light` (0.86–0.92), `neutral` (chroma 0–16% of gamut), and `paper` (L 0.93–0.995). Replaced 16-role decks with curated `MOOD_ROLE_PLANS` per mood, dedicated compact 2–4 color plans, and mood-specific fill roles for 6–16. Balanced mixes full-range, light-only, and muted neutral plans; Vivid combines high-chroma accents with light/dark anchors; Soft is paper/light/soft/neutral-led with optional grounding deep; Moody is ink/deep/dusk-heavy with bright accents. The existing four concrete moods were kept—after evaluation they cover the reference archetypes without URL/preference migration.
+- **Candidate generation + scoring:** `generator.ts` samples one mood plan, pairs chromatic roles with the least-represented hue families first (quiet neutral/paper roles fill later families), and realizes 12–24 deterministic variants across role/family/slot pairings and hue jitter. Pure `scorePalette` ranks complete palettes on bright/deep anchors, lightness range/spread, quiet-support vs accent chroma hierarchy, chroma range/spread, spacing compliance, and penalties for muddy mid-tone clusters and equally loud palettes, with small mood nudges. `generateAdditionalColor` now samples the mood's role pool on the least-used hue family and picks the candidate that most improves the whole-palette score, so additions can supply missing anchors/neutrals/accents. Locks, all-locked no-ops, harmony families, Auto lock-fitting, spacing targets, determinism, and URL/storage/undo behavior are preserved.
+- **Results (Auto/Auto 5-color, 120 seeds):** average lightness range 0.62 (was 0.45), 100% of palettes reach bright L > 0.88 (was 28%), 36% exceed L 0.92 (was 0%), 60% have both deep (<0.35) and bright (>0.88) anchors (was 14%), white-like colors/palette 0.36 (was 0), near-neutrals 2.23 (was 0.95), mid-tones 1.80 (was 2.51), chroma CV 0.89 (was 0.46). Vivid 5-color lightness range rose to 0.61 (was 0.16) with max contrast 10.8 (was 1.9). Final output visually reviewed in contact sheets and browser renders; local generation benchmark ~1.2 ms per 5-color call and ~3.3 ms per 16-color call.
+- **Coverage/docs:** Rewrote `harmonies.test.ts` around role ranges, plan character, deterministic role sampling, and add-color pools; expanded `generator.test.ts` for extreme anchors, lightness range, chroma hierarchy, Vivid tonal contrast, filtered hue-family checks for intentionally achromatic roles, spacing, locks, determinism, Auto variety, and add-color filling. README Color theory/features and AGENTS architecture notes updated.
 
 ---
 

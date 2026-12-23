@@ -6,7 +6,7 @@ import {
   harmonyOffsets,
   hueJitter,
   moodAdditionRoles,
-  toneDeck,
+  sampleMoodRoles,
   type ConcreteHarmony,
   type ConcreteMood,
   type HarmonyMode,
@@ -67,11 +67,6 @@ interface ParsedEntry {
   chromatic: boolean
 }
 
-interface ColorTarget {
-  hue: number
-  role: ToneRole
-}
-
 interface Candidate {
   hex: string
   color: OklchColor
@@ -80,7 +75,8 @@ interface Candidate {
 
 /** Below this chroma a color is treated as achromatic and does not anchor hue. */
 export const ACHROMATIC_CHROMA = 0.02
-const MAX_SPACING_ATTEMPTS = 48
+const MAX_SPACING_ATTEMPTS = 40
+const FALLBACK_ATTEMPTS = 160
 const FAMILY_MATCH_TOLERANCE = 30
 const AUTO_FIT_TOLERANCE = 64
 
@@ -191,53 +187,6 @@ function computeFamilyLoads(
 }
 
 /**
- * Distributes tone roles across hue families so duplicate roles are spread
- * between families rather than piling up under the same hue (which makes
- * perceptual spacing much harder for two-family schemes like complementary).
- * Returns one role per target, aligned with `familySequence`.
- */
-function allocateRoles(
-  familySequence: readonly number[],
-  mood: ConcreteMood,
-  random: RandomSource,
-): ToneRoleId[] {
-  const pool = shuffle(toneDeck(mood, familySequence.length), random)
-  const buckets = new Map<number, number[]>()
-  familySequence.forEach((family, targetIndex) => {
-    const bucket = buckets.get(family)
-    if (bucket) bucket.push(targetIndex)
-    else buckets.set(family, [targetIndex])
-  })
-
-  const roles: ToneRoleId[] = new Array<ToneRoleId>(familySequence.length)
-  const usedByFamily = new Map<number, Set<ToneRoleId>>()
-  const filledByFamily = new Map<number, number>()
-  const familyIds = [...buckets.keys()]
-  let remaining = familySequence.length
-
-  while (remaining > 0) {
-    for (const family of shuffle(familyIds, random)) {
-      const bucket = buckets.get(family)
-      const filled = filledByFamily.get(family) ?? 0
-      if (!bucket || filled >= bucket.length) continue
-
-      const used = usedByFamily.get(family) ?? new Set<ToneRoleId>()
-      let poolIndex = pool.findIndex((role) => !used.has(role))
-      if (poolIndex < 0) poolIndex = 0
-      const [role] = pool.splice(poolIndex, 1)
-
-      roles[bucket[filled]] = role
-      used.add(role)
-      usedByFamily.set(family, used)
-      filledByFamily.set(family, filled + 1)
-      remaining -= 1
-    }
-  }
-
-  return roles
-}
-
-/**
  * Orders hue families for the unlocked slots: least-represented families
  * first, shuffled within equal loads, then further shuffled rounds.
  */
@@ -256,8 +205,12 @@ function orderFamilies(
   return sequence.slice(0, count)
 }
 
-function sampleRoleCandidate(role: ToneRole, hue: number, random: RandomSource): { hex: string; color: OklchColor } {
-  const lightness = clamp(range(random, role.lightness[0], role.lightness[1]), 0.2, 0.95)
+function sampleRoleCandidate(
+  role: ToneRole,
+  hue: number,
+  random: RandomSource,
+): { hex: string; color: OklchColor } {
+  const lightness = clamp(range(random, role.lightness[0], role.lightness[1]), 0.1, 1)
   const fraction = range(random, role.chroma[0], role.chroma[1])
   const chroma = chromaFromFraction(lightness, hue, fraction)
   const hex = oklchToHex({ l: lightness, c: chroma, h: normalizeHue(hue) })
@@ -277,12 +230,13 @@ function sampleUniqueFallback(
   hue: number,
   placed: readonly OklchColor[],
   usedHex: ReadonlySet<string>,
+  hueDrift: number,
   random: RandomSource,
 ): Candidate | null {
-  for (let attempt = 0; attempt < 96; attempt += 1) {
-    const lightness = range(random, 0.2, 0.95)
-    const fraction = range(random, 0.05, 0.9)
-    const colorHue = normalizeHue(hue + range(random, -25, 25))
+  for (let attempt = 0; attempt < FALLBACK_ATTEMPTS; attempt += 1) {
+    const lightness = range(random, 0.15, 0.995)
+    const fraction = range(random, 0, 0.85)
+    const colorHue = normalizeHue(hue + range(random, -hueDrift, hueDrift))
     const chroma = chromaFromFraction(lightness, colorHue, fraction)
     const hex = oklchToHex({ l: lightness, c: chroma, h: colorHue })
     if (usedHex.has(hex)) continue
@@ -294,11 +248,12 @@ function sampleUniqueFallback(
 
 /**
  * Finds the best color for a target (hue family + tone role), retrying with
- * small jitter until it clears the perceptual spacing target. If the target
- * is unreachable, the most distinct candidate seen is used instead.
+ * small jitter until it clears the perceptual spacing target. If the spacing
+ * target is unreachable, the most distinct candidate seen is used instead.
  */
 function realizeTarget(
-  target: ColorTarget,
+  role: ToneRole,
+  targetHue: number,
   placed: readonly OklchColor[],
   usedHex: ReadonlySet<string>,
   spacing: number,
@@ -309,8 +264,10 @@ function realizeTarget(
 
   for (let attempt = 0; attempt < MAX_SPACING_ATTEMPTS; attempt += 1) {
     const hue =
-      attempt === 0 ? target.hue : normalizeHue(target.hue + range(random, -hueDrift, hueDrift))
-    const sampled = sampleRoleCandidate(target.role, hue, random)
+      attempt === 0
+        ? targetHue
+        : normalizeHue(targetHue + range(random, -hueDrift, hueDrift))
+    const sampled = sampleRoleCandidate(role, hue, random)
     if (usedHex.has(sampled.hex)) continue
 
     const distance = minDistanceTo(sampled.color, placed)
@@ -320,7 +277,7 @@ function realizeTarget(
     if (distance >= spacing) return best
   }
 
-  return best ?? sampleUniqueFallback(target.hue, placed, usedHex, random)
+  return best ?? sampleUniqueFallback(targetHue, placed, usedHex, hueDrift, random)
 }
 
 /**
@@ -336,6 +293,77 @@ export function spacingTarget(totalCount: number, harmony: ConcreteHarmony): num
   return base
 }
 
+/**
+ * Ranks a complete palette's visual composition. Rewards bright and dark
+ * anchors, lightness range/spread, chroma hierarchy (quiet support plus
+ * focused accents), and spacing; penalizes muddy mid-tone clusters and
+ * equally loud palettes. Used to pick the best of several seeded variants of
+ * the chosen mood plan.
+ */
+function scorePalette(
+  colors: readonly OklchColor[],
+  spacing: number,
+  mood: ConcreteMood,
+): number {
+  const count = colors.length
+  if (count <= 1) return 0
+
+  const lightnesses = colors.map((color) => color.l)
+  const chromas = colors.map((color) => color.c)
+  const minL = Math.min(...lightnesses)
+  const maxL = Math.max(...lightnesses)
+  const meanL = lightnesses.reduce((sum, value) => sum + value, 0) / count
+  const stdL = Math.sqrt(
+    lightnesses.reduce((sum, value) => sum + (value - meanL) ** 2, 0) / count,
+  )
+  const meanC = chromas.reduce((sum, value) => sum + value, 0) / count
+  const stdC = Math.sqrt(
+    chromas.reduce((sum, value) => sum + (value - meanC) ** 2, 0) / count,
+  )
+  const minC = Math.min(...chromas)
+  const maxC = Math.max(...chromas)
+  const midCount = lightnesses.filter((value) => value >= 0.45 && value <= 0.75).length
+
+  let minDelta = Infinity
+  for (let first = 0; first < count; first += 1) {
+    for (let second = first + 1; second < count; second += 1) {
+      minDelta = Math.min(minDelta, deltaEOK(colors[first], colors[second]))
+    }
+  }
+
+  const bright = clamp((maxL - 0.82) / 0.11, 0, 1)
+  const dark = clamp((0.36 - minL) / 0.16, 0, 1)
+  const lightnessRange = clamp((maxL - minL) / 0.65, 0, 1)
+  const lightnessSpread = clamp(stdL / 0.22, 0, 1)
+  const quiet = clamp((0.055 - minC) / 0.045, 0, 1)
+  const accent = clamp((maxC - 0.09) / 0.08, 0, 1)
+  const chromaRange = clamp((maxC - minC) / 0.14, 0, 1)
+  const chromaSpread = clamp(stdC / 0.05, 0, 1)
+  const loudPenalty = clamp((minC - 0.07) / 0.06, 0, 0.55)
+  const midPenalty = clamp(midCount / count - 0.45, 0, 0.55)
+  const spacingPenalty =
+    Math.max(0, spacing - minDelta) * 80 +
+    Math.max(0, spacing * 0.85 - minDelta) * 300
+
+  let score =
+    bright * 2.3 +
+    dark * 1.2 +
+    lightnessRange * 0.9 +
+    lightnessSpread * 0.7 +
+    quiet * 1.4 +
+    accent * 1.2 +
+    chromaRange * 0.9 +
+    chromaSpread * 0.9 -
+    loudPenalty * 1.3 -
+    midPenalty * 0.8 -
+    spacingPenalty
+
+  if (mood === 'vivid') score += clamp((meanC - 0.08) / 0.05, 0, 1) * 0.35
+  if (mood === 'soft') score += clamp((meanL - 0.65) / 0.15, 0, 1) * 0.25
+  if (mood === 'moody') score += clamp((0.62 - meanL) / 0.15, 0, 1) * 0.25
+  return score
+}
+
 function parseSwatches(swatches: readonly PaletteColorInput[]): ParsedEntry[] {
   return swatches.map((swatch) => {
     const oklch = hexToOklch(swatch.hex)
@@ -348,13 +376,23 @@ function parseSwatches(swatches: readonly PaletteColorInput[]): ParsedEntry[] {
   })
 }
 
+function candidateAttempts(totalCount: number): number {
+  if (totalCount <= 5) return 24
+  if (totalCount <= 9) return 16
+  return 12
+}
+
 /**
  * Generates the next palette.
  *
  * - Locked swatches stay exactly as they are and act as anchors: their hues
  *   shape Auto harmony selection and hue-family assignment.
- * - Unlocked slots receive hue families from the chosen harmony paired with
- *   tone roles from the chosen mood, shuffled to avoid mechanical ordering.
+ * - A mood plan chooses a curated mix of extreme anchors, support tones,
+ *   neutrals, and accents; hue families from the chosen harmony are paired
+ *   with those roles and shuffled into unlocked slots.
+ * - Several deterministic variants of the plan are realized around the locked
+ *   colors and scored for lightness hierarchy, chroma rhythm, contrast, and
+ *   spacing; the highest-scoring variant wins.
  * - Every generated color clears a count-aware ΔE_OK spacing target against
  *   locked and previously placed colors (with a best-effort fallback).
  */
@@ -397,42 +435,84 @@ export function generatePalette({
     anchorHue,
     lockedChromatic.map((entry) => entry.oklch.h),
   )
-  const families = orderFamilies(unlockedIndices.length, offsets, loads, random)
-  const roles = allocateRoles(families, concreteMood, random).map(
-    (roleId) => TONE_ROLES[roleId],
-  )
   const jitter = hueJitter(concreteHarmony, totalCount)
   const hueDrift = Math.max(2, jitter * 0.6)
-
-  const targets: ColorTarget[] = families.map((familyIndex, index) => ({
-    hue: normalizeHue(anchorHue + offsets[familyIndex] + range(random, -jitter, jitter)),
-    role: roles[index],
-  }))
-
-  // Decide which unlocked swatch receives which target.
-  const slotOrder = shuffle(unlockedIndices, random)
-  const colors = entries.map((entry) => entry.hex)
-  const placed = entries.filter((entry) => entry.locked).map((entry) => entry.oklch)
-  const usedHex = new Set(entries.map((entry) => entry.hex.toUpperCase()))
   const spacing = spacingTarget(totalCount, concreteHarmony)
+  const roleIds = sampleMoodRoles(concreteMood, unlockedIndices.length, random)
+  const candidateCount = candidateAttempts(totalCount)
 
-  targets.forEach((target, index) => {
-    const slot = slotOrder[index]
-    const realized = realizeTarget(target, placed, usedHex, spacing, hueDrift, random)
-    if (!realized) return
-    colors[slot] = realized.hex
-    placed.push(realized.color)
-    usedHex.add(realized.hex)
-  })
+  let bestColors: string[] | null = null
+  let bestScore = -Infinity
 
-  return { colors, harmony: concreteHarmony, mood: concreteMood }
+  for (let candidateIndex = 0; candidateIndex < candidateCount; candidateIndex += 1) {
+    const families = orderFamilies(unlockedIndices.length, offsets, loads, random)
+    // Chromatic roles take the least-represented hue families first; quiet
+    // neutral/paper roles fill later families so they never waste an empty
+    // hue family that a chromatic color should occupy.
+    const roles = shuffle(
+      roleIds.map((roleId) => TONE_ROLES[roleId]),
+      random,
+    ).sort(
+      (first, second) =>
+        Number(first.id === 'neutral' || first.id === 'paper') -
+        Number(second.id === 'neutral' || second.id === 'paper'),
+    )
+    const targets = roles.map((role, index) => ({
+      role,
+      hue: normalizeHue(
+        anchorHue + offsets[families[index]] + range(random, -jitter, jitter),
+      ),
+    }))
+    const slotOrder = shuffle(unlockedIndices, random)
+    const colors = entries.map((entry) => entry.hex)
+    const placed = entries.filter((entry) => entry.locked).map((entry) => entry.oklch)
+    const usedHex = new Set(entries.map((entry) => entry.hex.toUpperCase()))
+    let failed = false
+
+    targets.forEach((target, index) => {
+      const slot = slotOrder[index]
+      const realized = realizeTarget(
+        target.role,
+        target.hue,
+        placed,
+        usedHex,
+        spacing,
+        hueDrift,
+        random,
+      )
+      if (!realized) {
+        failed = true
+        return
+      }
+      colors[slot] = realized.hex
+      placed.push(realized.color)
+      usedHex.add(realized.hex)
+    })
+    if (failed) continue
+
+    const score = scorePalette(
+      colors.map((hex) => hexToOklch(hex)),
+      spacing,
+      concreteMood,
+    )
+    if (bestColors === null || score > bestScore) {
+      bestColors = colors
+      bestScore = score
+    }
+  }
+
+  return {
+    colors: bestColors ?? entries.map((entry) => entry.hex),
+    harmony: concreteHarmony,
+    mood: concreteMood,
+  }
 }
 
 /**
  * Generates one color that fits the existing palette and active settings.
  * Existing colors are treated as anchors (locked or not): the least-used hue
- * family is chosen, then the candidate tone role that is most perceptually
- * distant from the palette wins.
+ * family is chosen, then candidate roles are sampled and the one that most
+ * improves the complete palette's aesthetic score wins.
  */
 export function generateAdditionalColor({
   colors,
@@ -465,39 +545,46 @@ export function generateAdditionalColor({
   )
   const minimumLoad = Math.min(...loads)
   const leastLoaded = shuffle(
-    offsets.map((_, index) => index).filter((index) => loads[index] <= minimumLoad + 1e-9),
+    offsets
+      .map((_, index) => index)
+      .filter((index) => loads[index] <= minimumLoad + 1e-9),
     random,
   )
   const familyIndex = leastLoaded[0] ?? 0
 
   const jitter = hueJitter(concreteHarmony, totalCount)
   const drift = Math.max(4, jitter)
-  const targetHue = normalizeHue(anchorHue + offsets[familyIndex] + range(random, -jitter, jitter))
-  const roles = shuffle(moodAdditionRoles(concreteMood), random)
+  const targetHue = normalizeHue(
+    anchorHue + offsets[familyIndex] + range(random, -jitter, jitter),
+  )
+  const spacing = spacingTarget(totalCount, concreteHarmony)
   const placed = existing.map((entry) => entry.oklch)
   const usedHex = new Set(colors.map((hex) => hex.toUpperCase()))
+  const roleIds: ToneRoleId[] = moodAdditionRoles(concreteMood)
+  const candidatesPerRole = 12
 
-  let best: Candidate | null = null
-  for (const roleId of roles) {
+  let best: { hex: string; score: number } | null = null
+  for (const roleId of roleIds) {
     const role = TONE_ROLES[roleId]
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      const hue = attempt === 0 ? targetHue : normalizeHue(targetHue + range(random, -drift, drift))
+    for (let attempt = 0; attempt < candidatesPerRole; attempt += 1) {
+      const hue =
+        attempt === 0
+          ? targetHue
+          : normalizeHue(targetHue + range(random, -drift, drift))
       const sampled = sampleRoleCandidate(role, hue, random)
       if (usedHex.has(sampled.hex)) continue
 
-      const distance = minDistanceTo(sampled.color, placed)
-      if (!best || distance > best.distance) {
-        best = { ...sampled, distance }
+      const score = scorePalette([...placed, sampled.color], spacing, concreteMood)
+      if (!best || score > best.score) {
+        best = { hex: sampled.hex, score }
       }
-      // Keep evaluating other roles so the added color is the most distinct
-      // option, not merely the first one that clears the spacing target.
     }
   }
 
-  const fallback = best ?? sampleUniqueFallback(targetHue, placed, usedHex, random)
-  return {
-    hex: fallback?.hex ?? oklchToHex({ l: 0.6, c: 0.08, h: targetHue }),
-    harmony: concreteHarmony,
-    mood: concreteMood,
-  }
+  const fallback =
+    best?.hex ??
+    sampleUniqueFallback(targetHue, placed, usedHex, drift, random)?.hex ??
+    oklchToHex({ l: 0.6, c: 0.08, h: targetHue })
+
+  return { hex: fallback, harmony: concreteHarmony, mood: concreteMood }
 }

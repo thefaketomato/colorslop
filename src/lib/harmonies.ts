@@ -222,7 +222,16 @@ export function hueJitter(harmony: ConcreteHarmony, colorCount: number): number 
   }
 }
 
-export type ToneRoleId = 'deep' | 'core' | 'accent' | 'light' | 'muted' | 'soft' | 'dusk'
+export type ToneRoleId =
+  | 'ink'
+  | 'deep'
+  | 'dusk'
+  | 'core'
+  | 'accent'
+  | 'soft'
+  | 'light'
+  | 'neutral'
+  | 'paper'
 
 export interface ToneRole {
   id: ToneRoleId
@@ -233,115 +242,147 @@ export interface ToneRole {
 }
 
 /**
- * Curated tone roles. Chroma is relative to each lightness/hue gamut ceiling,
- * so the same role feels similarly saturated across hues.
+ * Curated tone roles spanning true near-black to near-white. Chroma is
+ * relative to each lightness/hue gamut ceiling so roles stay comparable
+ * across hues; neutral/paper/ink fractions keep those roles quiet enough to
+ * act as support or anchor tones.
  */
 export const TONE_ROLES: Record<ToneRoleId, ToneRole> = {
-  deep: { id: 'deep', lightness: [0.3, 0.4], chroma: [0.55, 0.8] },
-  core: { id: 'core', lightness: [0.56, 0.68], chroma: [0.65, 0.95] },
-  accent: { id: 'accent', lightness: [0.68, 0.78], chroma: [0.82, 1] },
-  light: { id: 'light', lightness: [0.82, 0.91], chroma: [0.4, 0.62] },
-  muted: { id: 'muted', lightness: [0.44, 0.84], chroma: [0.08, 0.22] },
-  soft: { id: 'soft', lightness: [0.64, 0.82], chroma: [0.3, 0.52] },
-  dusk: { id: 'dusk', lightness: [0.42, 0.54], chroma: [0.45, 0.7] },
+  ink: { id: 'ink', lightness: [0.13, 0.24], chroma: [0.05, 0.6] },
+  deep: { id: 'deep', lightness: [0.24, 0.37], chroma: [0.35, 0.85] },
+  dusk: { id: 'dusk', lightness: [0.38, 0.52], chroma: [0.25, 0.65] },
+  core: { id: 'core', lightness: [0.5, 0.66], chroma: [0.45, 0.9] },
+  accent: { id: 'accent', lightness: [0.64, 0.8], chroma: [0.75, 1] },
+  soft: { id: 'soft', lightness: [0.72, 0.88], chroma: [0.22, 0.55] },
+  light: { id: 'light', lightness: [0.86, 0.92], chroma: [0.1, 0.45] },
+  neutral: { id: 'neutral', lightness: [0.36, 0.82], chroma: [0, 0.16] },
+  paper: { id: 'paper', lightness: [0.93, 0.995], chroma: [0, 0.2] },
 }
 
 /**
- * Role decks per mood, ordered so the first few colors already express the
- * mood. Decks cover the full supported palette range (up to 16 colors).
+ * Curated five-tone palettes per mood. Each plan combines an intentional
+ * lightness structure (bright anchors, often a deep anchor, limited muddy
+ * mid-tones) with chroma hierarchy (quiet support/neutral + focused accents).
  */
-export const TONE_DECKS: Record<ConcreteMood, readonly ToneRoleId[]> = {
+export const MOOD_ROLE_PLANS: Record<
+  ConcreteMood,
+  readonly (readonly ToneRoleId[])[]
+> = {
   balanced: [
-    'core',
-    'light',
-    'deep',
-    'accent',
-    'muted',
-    'core',
-    'soft',
-    'deep',
-    'light',
-    'core',
-    'muted',
-    'accent',
-    'soft',
-    'deep',
-    'core',
-    'light',
+    ['ink', 'core', 'accent', 'neutral', 'light'],
+    ['deep', 'dusk', 'accent', 'neutral', 'light'],
+    ['deep', 'core', 'soft', 'accent', 'light'],
+    ['dusk', 'core', 'accent', 'neutral', 'paper'],
+    ['dusk', 'dusk', 'core', 'accent', 'light'],
+    ['dusk', 'neutral', 'soft', 'accent', 'light'],
+    ['light', 'soft', 'neutral', 'soft', 'dusk'],
+    ['deep', 'dusk', 'accent', 'accent', 'paper'],
   ],
   vivid: [
-    'accent',
-    'core',
-    'accent',
-    'core',
-    'accent',
-    'core',
-    'light',
-    'accent',
-    'core',
-    'soft',
-    'muted',
-    'accent',
-    'core',
-    'accent',
-    'light',
-    'core',
+    ['ink', 'deep', 'core', 'accent', 'paper'],
+    ['deep', 'core', 'accent', 'accent', 'light'],
+    ['dusk', 'core', 'accent', 'accent', 'light'],
+    ['deep', 'dusk', 'accent', 'core', 'paper'],
+    ['core', 'accent', 'accent', 'soft', 'light'],
+    ['deep', 'core', 'accent', 'soft', 'light'],
   ],
   soft: [
-    'soft',
-    'light',
-    'muted',
-    'deep',
-    'soft',
-    'soft',
-    'light',
-    'soft',
-    'muted',
-    'light',
-    'soft',
-    'deep',
-    'soft',
-    'light',
-    'soft',
-    'muted',
+    ['paper', 'light', 'soft', 'accent', 'neutral'],
+    ['paper', 'light', 'soft', 'soft', 'dusk'],
+    ['light', 'soft', 'neutral', 'accent', 'deep'],
+    ['light', 'soft', 'soft', 'neutral', 'accent'],
+    ['light', 'soft', 'neutral', 'dusk', 'accent'],
+    ['light', 'soft', 'neutral', 'soft', 'dusk'],
   ],
   moody: [
-    'deep',
-    'light',
-    'dusk',
-    'core',
-    'deep',
-    'muted',
-    'core',
-    'accent',
-    'deep',
-    'dusk',
-    'light',
-    'core',
-    'deep',
-    'muted',
-    'dusk',
-    'core',
+    ['ink', 'deep', 'dusk', 'accent', 'light'],
+    ['deep', 'deep', 'core', 'accent', 'paper'],
+    ['ink', 'dusk', 'core', 'accent', 'paper'],
+    ['ink', 'deep', 'neutral', 'accent', 'light'],
+    ['deep', 'dusk', 'neutral', 'soft', 'paper'],
+    ['ink', 'deep', 'accent', 'accent', 'light'],
   ],
 }
 
-/** Ordered tone roles for a palette of `count` generated colors. */
-export function toneDeck(mood: ConcreteMood, count: number): ToneRoleId[] {
-  const deck = TONE_DECKS[mood]
-  const total = Math.max(1, Math.floor(count))
-  return Array.from({ length: total }, (_, index) => deck[index % deck.length])
+/** Two-, three-, and four-tone recipes keep small palettes structured too. */
+const SMALL_MOOD_ROLE_PLANS: Record<
+  ConcreteMood,
+  Record<2 | 3 | 4, readonly (readonly ToneRoleId[])[]>
+> = {
+  balanced: {
+    2: [['ink', 'light'], ['deep', 'light'], ['deep', 'accent'], ['dusk', 'light'], ['deep', 'soft'], ['dusk', 'paper']],
+    3: [['ink', 'accent', 'light'], ['deep', 'core', 'light'], ['deep', 'accent', 'light'], ['dusk', 'neutral', 'paper'], ['core', 'soft', 'accent'], ['ink', 'neutral', 'paper']],
+    4: [['ink', 'core', 'accent', 'light'], ['deep', 'accent', 'soft', 'light'], ['dusk', 'neutral', 'accent', 'paper'], ['deep', 'core', 'soft', 'light'], ['core', 'soft', 'neutral', 'light']],
+  },
+  vivid: {
+    2: [['ink', 'accent'], ['deep', 'light'], ['ink', 'light'], ['deep', 'accent'], ['dusk', 'accent']],
+    3: [['ink', 'accent', 'light'], ['deep', 'core', 'paper'], ['deep', 'accent', 'light'], ['ink', 'accent', 'accent']],
+    4: [['ink', 'deep', 'accent', 'paper'], ['deep', 'core', 'accent', 'light'], ['ink', 'accent', 'accent', 'light'], ['core', 'accent', 'soft', 'light']],
+  },
+  soft: {
+    2: [['paper', 'soft'], ['light', 'accent'], ['light', 'soft'], ['light', 'dusk'], ['paper', 'neutral']],
+    3: [['paper', 'soft', 'accent'], ['light', 'soft', 'dusk'], ['light', 'neutral', 'soft'], ['light', 'soft', 'deep'], ['paper', 'light', 'soft']],
+    4: [['paper', 'light', 'soft', 'accent'], ['light', 'soft', 'neutral', 'dusk'], ['light', 'soft', 'soft', 'accent'], ['paper', 'light', 'neutral', 'soft']],
+  },
+  moody: {
+    2: [['ink', 'light'], ['deep', 'accent'], ['deep', 'light'], ['ink', 'paper'], ['deep', 'paper']],
+    3: [['ink', 'accent', 'light'], ['deep', 'dusk', 'paper'], ['deep', 'core', 'light'], ['deep', 'dusk', 'accent'], ['ink', 'deep', 'paper']],
+    4: [['ink', 'deep', 'accent', 'light'], ['ink', 'dusk', 'core', 'paper'], ['deep', 'dusk', 'accent', 'paper'], ['ink', 'deep', 'neutral', 'light']],
+  },
 }
 
-/** Unique tone roles used by a mood; handy when choosing a color to add. */
-export function moodRoles(mood: ConcreteMood): ToneRoleId[] {
-  return Array.from(new Set(TONE_DECKS[mood]))
+const MOOD_FILL_ROLES: Record<ConcreteMood, readonly ToneRoleId[]> = {
+  balanced: ['core', 'soft', 'neutral', 'dusk', 'accent', 'deep', 'light'],
+  vivid: ['core', 'accent', 'deep', 'accent', 'soft', 'dusk'],
+  soft: ['soft', 'light', 'neutral', 'soft', 'dusk', 'accent'],
+  moody: ['deep', 'dusk', 'core', 'neutral', 'accent', 'deep'],
 }
 
 /**
- * Roles offered when adding a color. Limited to the first six deck entries so
- * an added swatch stays true to the mood (e.g. Vivid only adds accent/core
- * tones instead of a neutral).
+ * Samples one tone-role plan for a palette size. Five-plus palettes start
+ * from a curated five-role plan and extend with mood-appropriate support
+ * roles; smaller palettes use dedicated compact plans.
  */
+export function sampleMoodRoles(
+  mood: ConcreteMood,
+  count: number,
+  random: () => number,
+): ToneRoleId[] {
+  const total = Math.max(1, Math.floor(count))
+  if (total === 1) {
+    const single: Record<ConcreteMood, ToneRoleId> = {
+      balanced: 'core',
+      vivid: 'accent',
+      soft: 'soft',
+      moody: 'deep',
+    }
+    return [single[mood]]
+  }
+  if (total <= 4) {
+    const plans = SMALL_MOOD_ROLE_PLANS[mood][total as 2 | 3 | 4]
+    return [...plans[Math.floor(random() * plans.length)]]
+  }
+
+  const plans = MOOD_ROLE_PLANS[mood]
+  const roles = [...plans[Math.floor(random() * plans.length)]]
+  const fill = MOOD_FILL_ROLES[mood]
+  while (roles.length < total) {
+    roles.push(fill[Math.floor(random() * fill.length)])
+  }
+  return roles
+}
+
+/** All roles used by a mood's plans; candidates for adding a fitting color. */
 export function moodAdditionRoles(mood: ConcreteMood): ToneRoleId[] {
-  return Array.from(new Set(TONE_DECKS[mood].slice(0, 6)))
+  const roles = new Set<ToneRoleId>()
+  for (const plan of MOOD_ROLE_PLANS[mood]) {
+    for (const role of plan) roles.add(role)
+  }
+  for (const plan of Object.values(SMALL_MOOD_ROLE_PLANS[mood])) {
+    for (const rolesForCount of plan) {
+      for (const role of rolesForCount) roles.add(role)
+    }
+  }
+  for (const role of MOOD_FILL_ROLES[mood]) roles.add(role)
+  return [...roles]
 }

@@ -8,9 +8,9 @@ A fast, keyboard-friendly color palette generator inspired by [coolors.co](https
 
 ## Features
 
-- **Perceptual palette generation** in OKLCH with curated tone plans, gamut-aware chroma, and minimum OKLab spacing between generated colors.
+- **Perceptual palette generation** in OKLCH with curated mood tone plans, true near-black/near-white anchors, focused chroma hierarchy, gamut-aware chroma, candidate scoring, and minimum OKLab spacing between generated colors.
 - **Pick a harmony**: Auto, Analogous, Complementary, Split complementary, Triadic, Tetradic, Monochromatic, or Spectrum. Choosing a mode regenerates unlocked colors immediately.
-- **Pick a mood**: Auto, Balanced, Vivid, Soft, or Moody. Moods control the lightness/chroma roles assigned to generated colors.
+- **Pick a mood**: Auto, Balanced, Vivid, Soft, or Moody. Each mood chooses curated tonal plans spanning bright/deep anchors, quiet neutrals, and focused accents; candidate variants are scored for lightness hierarchy and chroma rhythm.
 - **Lock colors as anchors**: locked swatches survive regeneration and shape the result. Explicit harmonies fill unrepresented hue families first; Auto harmony picks the scheme that best fits multiple locked hues.
 - **Extract colors from an image**: drop, paste, or browse for a PNG/JPEG/WebP/GIF; cluster its colors locally in OKLab and apply them to the palette with lock and count controls.
 - **Palette insights**: a docked right sidebar with WCAG contrast checks (highest/lowest pairs, per-swatch black/white contrast, full pairwise matrix, adjacent advisory) and OKLCH statistics (lightness, chroma, hue spread/coverage, closest pair, spacing target, near-duplicates), plus a copyable Markdown report. Opening it shrinks the palette stage horizontally and reflows the header and swatches to fit.
@@ -100,27 +100,40 @@ With Auto harmony:
 
 ### Moods and tone roles
 
-Chroma is expressed as a fraction of the sRGB gamut ceiling at a given lightness/hue, so saturation stays comparable across hues. Tone roles:
+Chroma is expressed as a fraction of the sRGB gamut ceiling at a given lightness/hue, so saturation stays comparable across hues. Roles now span true near-black to near-white anchors alongside quiet support tones and focused accents:
 
 | Role | OKLCH lightness | Relative chroma |
 | --- | --- | --- |
-| Deep | 0.30–0.40 | 55–80% |
-| Dusk | 0.42–0.54 | 45–70% |
-| Core | 0.56–0.68 | 65–95% |
-| Accent | 0.68–0.78 | 82–100% |
-| Soft | 0.64–0.82 | 30–52% |
-| Muted | 0.44–0.84 | 8–22% |
-| Light | 0.82–0.91 | 40–62% |
+| Ink | 0.13–0.24 | 5–60% |
+| Deep | 0.24–0.37 | 35–85% |
+| Dusk | 0.38–0.52 | 25–65% |
+| Core | 0.50–0.66 | 45–90% |
+| Accent | 0.64–0.80 | 75–100% |
+| Soft | 0.72–0.88 | 22–55% |
+| Light | 0.86–0.92 | 10–45% |
+| Neutral | 0.36–0.82 | 0–16% |
+| Paper | 0.93–0.995 | 0–20% |
 
-Each mood draws from an ordered 16-role deck:
+Each mood chooses a curated five-role plan from `MOOD_ROLE_PLANS` (palettes larger than five extend the plan with mood-specific support roles; counts 2–4 use dedicated compact plans). Plans mix bright anchors (Light/Paper or bright accents), optional true deep anchors (Ink/Deep), quiet neutrals/paper, and one or two focused accents:
 
-- **Balanced** — core, light, deep, accent, muted, and soft roles for full-range palettes.
-- **Vivid** — accent/core-heavy with bright, saturated tones.
-- **Soft** — soft, light, and muted roles with an optional grounding deep tone.
-- **Moody** — deep/dusk-heavy with a light or muted accent.
-- **Auto** — weighted random (Balanced 40%, Vivid/Soft/Moody 20% each).
+- **Balanced** — broad mix: some plans span near-black to near-white, some are light-only with a deep accent or paper, and one plan is a muted neutral tonal composition.
+- **Vivid** — high-chroma Accent/Core/Deep combinations with a bright Light/Paper anchor and quieter support; avoids the old all-mid, uniformly loud rows.
+- **Soft** — Paper/Light/Soft/Neutral-led airy plans, optionally grounded by Deep/Dusk, with lower chroma and gentle accents.
+- **Moody** — Ink/Deep/Dusk-heavy plans balanced by a bright Light, Paper, or Accent contrast.
+- **Auto** — weighted random (Balanced 40%, Vivid/Soft/Moody 20% each), unchanged.
 
-Roles are allocated across hue families so duplicate roles spread between families instead of stacking under one hue. Generating again in the same explicit mode produces a fresh arrangement within that mode.
+The existing four concrete moods were kept after evaluation—they cover the reference archetypes through their plans—so saved URLs and preferences need no mood migration. Chromatic roles are paired with the least-represented hue families first; quiet `Neutral`/`Paper` roles fill later families so they never waste an unrepresented hue family.
+
+### Candidate scoring and composition
+
+For each generation, a mood plan is sampled once; up to 24 variants (for 5-or-fewer colors; 16 for 6–9; 12 for 10–16) are then realized with different role-to-family pairings, hue jitter, and slot orders around any locked colors. A pure `scorePalette` ranks complete palettes and the best variant wins:
+
+- rewards bright anchors (up to near-white), deep anchors toward near-black, and wide lightness range/spread;
+- rewards chroma hierarchy: at least one quiet color plus a focused accent, chroma range and spread;
+- penalizes muddy mid-tone clusters, equally loud all-chromatic palettes, and spacing violations;
+- adds small mood nudges (Vivid prefers higher mean chroma, Soft higher lightness, Moody lower lightness).
+
+The same injected random source always produces the same palette. Repeated generations vary through plan choice, hue jitter, role pairing, and slot order.
 
 ### Gamut handling and spacing
 
@@ -130,7 +143,7 @@ Roles are allocated across hue families so duplicate roles spread between famili
 
 ### Adding a color
 
-`Add a color` treats the existing palette as context: it chooses the active/inferred harmony, picks the least-used hue family, and selects the candidate tone from the current mood's leading roles that is furthest from existing colors in OKLab.
+`Add a color` treats the existing palette as context: it chooses the active/inferred harmony, picks the least-used hue family, then samples candidate roles from the current mood's full role pool at that hue and selects the candidate that most improves the complete palette's aesthetic score (including spacing). This lets an added color supply a missing bright/deep anchor, quiet neutral, or accent rather than only maximizing raw distance; neutral additions are valid when they improve the composition.
 
 ## Extract colors from image
 
@@ -327,7 +340,7 @@ export const PALETTE_LIMITS = {
 } as const
 ```
 
-Default modes live in [`src/lib/harmonies.ts`](src/lib/harmonies.ts) (`DEFAULT_SETTINGS`), alongside harmony weights, hue families, tone roles/decks, and generated spacing targets (`src/lib/generator.ts`).
+Default modes live in [`src/lib/harmonies.ts`](src/lib/harmonies.ts) (`DEFAULT_SETTINGS`), alongside harmony weights, hue families, tone roles/plans, and add-color role pools, with generated spacing targets and candidate scoring in `src/lib/generator.ts`.
 
 ## Project structure
 
@@ -366,8 +379,8 @@ src/
     paletteHistory.ts        # Durable history store, validation, matching, time formatting
     favorites.ts             # Curated favorites store, validation, search, import/export
     oklch.ts                 # OKLCH/OKLab conversions, gamut ceiling/mapping, ΔE_OK
-    harmonies.ts             # Mode metadata, hue families, tone roles/decks, weights
-    generator.ts             # Palette + add-color generation engine
+    harmonies.ts             # Mode metadata, hue families, tone roles/plans, weights
+    generator.ts             # Palette + add-color generation, candidate scoring engine
     imageFiles.ts            # Image type/size validation, clipboard + drag helpers
     imageDecode.ts           # Local decode via createImageBitmap / <img> + canvas
     imageExtract.ts          # Pure OKLab k-means++ extraction + tonal synthesis
@@ -401,7 +414,7 @@ src/
 npm test
 ```
 
-The suite covers OKLCH/OKLab conversion, gamut mapping, and ΔE; RGB/HSV conversions, normalization, clamping, and round-trips; color-name exact/nearest lookup, normalization, invalid/empty handling, and dataset variant selection; harmony families and tone decks; engine determinism, validity, spacing, lock anchoring, and add-color behavior; color vision simulation matrices, achromatopsia, gamut-valid outputs, `simulateSwatches` lock handling, and preview/Apply palette behavior; palette adjustment identity/hue/saturation/brightness/temperature transforms and lock preservation; shade/tint ramp step ordering, lightness targets, hue/chroma/gamut validity, neutral bases, readable label contrast, and text formatting; durable palette history record/cap/dedupe/delete/clear, validation, persistence/corruption tolerance, match/current logic, and time formatting; image file validation/clipboard helpers; OKLab k-means++ extraction, alpha handling, deterministic synthesis for limited-color images, and exact palette arrangement; WCAG contrast classification/formatting, matrix/pair analysis, hue spread and family coverage, near-duplicate/spacing detection, and Markdown report formatting; URL parameter parsing/building; legacy-compatible storage; reducer/undo/redo/settings/extraction/adjustment/history-restore behavior; clipboard fallbacks; responsive breakpoints; and component interactions such as picker dialogs, keyboard navigation, image extraction dialog flows (errors, locked previews, count growth/shrink, copy, apply, Undo, focus return), global paste/drop import, palette insights (live Space/undo updates, focus/dismissal, copy success/failure), color vision simulation (side-panel docking/radio group, all modes across every swatch/ink, dual original/effect-labeled values and labels, original/effect copy actions, banner-free active state, inline original editing, Apply/undo/redo/history/URL/storage/reset to Off with preserved locks and harmony/mood, disabled all-locked and no-op states, sidebar slot switching/coexistence, live Space/undo, keyboard/Esc/reload reset, responsive trigger placement), preferences (generation defaults + display validation/persistence/corruption, legacy snapshots without display booleans, Show color names and Rounded swatches switches, info bubble open/close/Esc/outside/links, bar mode `.palette--bars` + adapted drag indicator, color-editor preview hiding, draft reset/Cancel/Esc/backdrop/shortcut pause, Save isolation, fresh/saved/URL precedence, responsive trigger placement, New palette from defaults + undo/locks/history/URL/storage), palette adjustments (side-panel docking, live preview without URL/storage sync, single undo Apply, Reset/Cancel/Escape discard, locked/all-locked handling, keyboard sliders, editable numeric spinbuttons with Enter-to-apply staging, negative typing/clamping/blur revert/arrows/slider and Reset/Apply sync), color editor (dialog open/step grid anchored to original, per-step and full-ramp copy success/failure feedback, step selection into draft + Reset, RGB/HSV slider/number/hex synchronization, neutral hue/saturation preservation, clamping/invalid input/keyboard stepping, tab roving keys, original colors under color vision simulation, Apply + lock preservation + undo/history/URL/storage + step/custom toast + focus return, disabled no-op Apply, close/Cancel/Esc/backdrop and shortcut pausing), palette history (side-panel docking/empty state, commit-point recording, draft/apply recording, current badge/timestamps, restore + locks + undo, delete current, clear confirmation, reload and corrupt storage, sidebar switching), palette favorites (side-panel empty state, save name/tags form, upsert/Remove current, search/filter, rename/cancel, delete current/other, restore + locks + undo + durable history, favorites import/export roundtrip and UI import, persistence reload/corrupt storage, sidebar switching/focus, layout width), sidebar/dialog Space-after-close guard (sidebars close/Cancel/Escape/pointer toggle/keyboard toggle, preferences Cancel/Escape, color editor, extraction dialog; generates instead of reopening, one-shot/blur reset, normal trigger activation), swatch reordering (accessible move buttons, drag-handle arrows, Alt+Arrow shortcut, pointer column/stacked drags, drop indicator, Escape/touch rules, stable IDs/locks/focus, URL/storage/history, undo, 2/16 colors), inline editing, color names (live inline and color-editor draft names, commits/undo, color-vision originals, active dataset variant), redo stack (toolbar button and Shift+Cmd/Ctrl+Z shortcut, multi-step undo/redo ordering, lock merge/preservation, new-action clearing, URL/storage sync without durable history), and reload persistence.
+The suite covers OKLCH/OKLab conversion, gamut mapping, and ΔE; RGB/HSV conversions, normalization, clamping, and round-trips; color-name exact/nearest lookup, normalization, invalid/empty handling, and dataset variant selection; harmony families, tone plans, and sampled mood roles; engine determinism, validity, extreme bright/deep anchors, chroma hierarchy, spacing, lock anchoring, and add-color behavior; color vision simulation matrices, achromatopsia, gamut-valid outputs, `simulateSwatches` lock handling, and preview/Apply palette behavior; palette adjustment identity/hue/saturation/brightness/temperature transforms and lock preservation; shade/tint ramp step ordering, lightness targets, hue/chroma/gamut validity, neutral bases, readable label contrast, and text formatting; durable palette history record/cap/dedupe/delete/clear, validation, persistence/corruption tolerance, match/current logic, and time formatting; image file validation/clipboard helpers; OKLab k-means++ extraction, alpha handling, deterministic synthesis for limited-color images, and exact palette arrangement; WCAG contrast classification/formatting, matrix/pair analysis, hue spread and family coverage, near-duplicate/spacing detection, and Markdown report formatting; URL parameter parsing/building; legacy-compatible storage; reducer/undo/redo/settings/extraction/adjustment/history-restore behavior; clipboard fallbacks; responsive breakpoints; and component interactions such as picker dialogs, keyboard navigation, image extraction dialog flows (errors, locked previews, count growth/shrink, copy, apply, Undo, focus return), global paste/drop import, palette insights (live Space/undo updates, focus/dismissal, copy success/failure), color vision simulation (side-panel docking/radio group, all modes across every swatch/ink, dual original/effect-labeled values and labels, original/effect copy actions, banner-free active state, inline original editing, Apply/undo/redo/history/URL/storage/reset to Off with preserved locks and harmony/mood, disabled all-locked and no-op states, sidebar slot switching/coexistence, live Space/undo, keyboard/Esc/reload reset, responsive trigger placement), preferences (generation defaults + display validation/persistence/corruption, legacy snapshots without display booleans, Show color names and Rounded swatches switches, info bubble open/close/Esc/outside/links, bar mode `.palette--bars` + adapted drag indicator, color-editor preview hiding, draft reset/Cancel/Esc/backdrop/shortcut pause, Save isolation, fresh/saved/URL precedence, responsive trigger placement, New palette from defaults + undo/locks/history/URL/storage), palette adjustments (side-panel docking, live preview without URL/storage sync, single undo Apply, Reset/Cancel/Escape discard, locked/all-locked handling, keyboard sliders, editable numeric spinbuttons with Enter-to-apply staging, negative typing/clamping/blur revert/arrows/slider and Reset/Apply sync), color editor (dialog open/step grid anchored to original, per-step and full-ramp copy success/failure feedback, step selection into draft + Reset, RGB/HSV slider/number/hex synchronization, neutral hue/saturation preservation, clamping/invalid input/keyboard stepping, tab roving keys, original colors under color vision simulation, Apply + lock preservation + undo/history/URL/storage + step/custom toast + focus return, disabled no-op Apply, close/Cancel/Esc/backdrop and shortcut pausing), palette history (side-panel docking/empty state, commit-point recording, draft/apply recording, current badge/timestamps, restore + locks + undo, delete current, clear confirmation, reload and corrupt storage, sidebar switching), palette favorites (side-panel empty state, save name/tags form, upsert/Remove current, search/filter, rename/cancel, delete current/other, restore + locks + undo + durable history, favorites import/export roundtrip and UI import, persistence reload/corrupt storage, sidebar switching/focus, layout width), sidebar/dialog Space-after-close guard (sidebars close/Cancel/Escape/pointer toggle/keyboard toggle, preferences Cancel/Escape, color editor, extraction dialog; generates instead of reopening, one-shot/blur reset, normal trigger activation), swatch reordering (accessible move buttons, drag-handle arrows, Alt+Arrow shortcut, pointer column/stacked drags, drop indicator, Escape/touch rules, stable IDs/locks/focus, URL/storage/history, undo, 2/16 colors), inline editing, color names (live inline and color-editor draft names, commits/undo, color-vision originals, active dataset variant), redo stack (toolbar button and Shift+Cmd/Ctrl+Z shortcut, multi-step undo/redo ordering, lock merge/preservation, new-action clearing, URL/storage sync without durable history), and reload persistence.
 
 ## Deployment
 

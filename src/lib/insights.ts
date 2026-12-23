@@ -291,7 +291,7 @@ export function analyzePalette(
   const chromaticHues = chromatic.map((color) => color.h)
   const hueSpread = computeHueSpread(chromaticHues)
   // Family coverage counts near-neutral tones with a discernible hue (e.g. the
-  // generator's muted role), while pure grays still have no hue family.
+  // generator's neutral/paper roles), while pure grays still have no hue family.
   const hueBearingHues = oklchColors
     .filter((color) => color.c >= HUE_CHROMA_THRESHOLD)
     .map((color) => color.h)

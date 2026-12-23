@@ -9,15 +9,24 @@ import {
   HARMONY_OPTIONS,
   MOOD_MODES,
   MOOD_OPTIONS,
-  TONE_DECKS,
+  MOOD_ROLE_PLANS,
+  TONE_ROLES,
   harmonyOffsets,
   hueJitter,
   isHarmonyMode,
   isMoodMode,
   moodAdditionRoles,
-  moodRoles,
-  toneDeck,
+  sampleMoodRoles,
+  type ToneRoleId,
 } from './harmonies'
+
+function seededRandom(seed: number): () => number {
+  let state = seed >>> 0
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0
+    return state / 4294967296
+  }
+}
 
 describe('mode metadata', () => {
   it('lists options in the same order as the mode constants', () => {
@@ -92,35 +101,109 @@ describe('harmonyOffsets', () => {
   })
 })
 
-describe('tone roles and decks', () => {
-  it('covers the full supported palette range with every mood deck', () => {
+describe('tone roles and mood plans', () => {
+  const roleIds = Object.keys(TONE_ROLES) as ToneRoleId[]
+
+  it('defines ordered lightness and chroma ranges plus true extreme roles', () => {
+    expect(roleIds.sort()).toEqual([
+      'accent',
+      'core',
+      'deep',
+      'dusk',
+      'ink',
+      'light',
+      'neutral',
+      'paper',
+      'soft',
+    ])
+    for (const roleId of roleIds) {
+      const role = TONE_ROLES[roleId]
+      expect(role.id).toBe(roleId)
+      expect(role.lightness[0]).toBeGreaterThan(0)
+      expect(role.lightness[0]).toBeLessThanOrEqual(role.lightness[1])
+      expect(role.lightness[1]).toBeLessThanOrEqual(1)
+      expect(role.chroma[0]).toBeGreaterThanOrEqual(0)
+      expect(role.chroma[0]).toBeLessThanOrEqual(role.chroma[1])
+      expect(role.chroma[1]).toBeLessThanOrEqual(1)
+    }
+    expect(TONE_ROLES.ink.lightness[0]).toBeLessThanOrEqual(0.16)
+    expect(TONE_ROLES.paper.lightness[1]).toBeGreaterThanOrEqual(0.98)
+    expect(TONE_ROLES.neutral.chroma[1]).toBeLessThanOrEqual(0.2)
+  })
+
+  it('defines curated five-role plans with valid roles for every mood', () => {
     for (const mood of CONCRETE_MOODS) {
-      expect(TONE_DECKS[mood]).toHaveLength(16)
-      expect(toneDeck(mood, 5)).toEqual(TONE_DECKS[mood].slice(0, 5))
-      expect(toneDeck(mood, 16)).toHaveLength(16)
-      expect(toneDeck(mood, 0)).toHaveLength(1)
+      expect(MOOD_ROLE_PLANS[mood].length).toBeGreaterThanOrEqual(5)
+      for (const plan of MOOD_ROLE_PLANS[mood]) {
+        expect(plan).toHaveLength(5)
+        for (const role of plan) expect(roleIds).toContain(role)
+      }
     }
   })
 
-  it('expresses each mood through its leading roles', () => {
-    expect(toneDeck('balanced', 3)).toEqual(['core', 'light', 'deep'])
-    expect(toneDeck('vivid', 3).every((role) => role === 'accent' || role === 'core')).toBe(true)
-    expect(toneDeck('soft', 2)).toEqual(['soft', 'light'])
-    expect(toneDeck('moody', 2)).toEqual(['deep', 'light'])
+  it('gives each mood a distinct tone-plan character', () => {
+    const rolesFor = (mood: (typeof CONCRETE_MOODS)[number]) =>
+      new Set(MOOD_ROLE_PLANS[mood].flat())
+
+    const balanced = rolesFor('balanced')
+    expect(balanced.has('neutral')).toBe(true)
+    expect(balanced.has('accent')).toBe(true)
+    expect(balanced.has('light')).toBe(true)
+    expect(balanced.has('ink')).toBe(true)
+
+    const vivid = rolesFor('vivid')
+    expect(vivid.has('accent')).toBe(true)
+    expect(vivid.has('core')).toBe(true)
+    expect(vivid.has('deep')).toBe(true)
+
+    const soft = rolesFor('soft')
+    expect(soft.has('soft')).toBe(true)
+    expect(soft.has('light')).toBe(true)
+    expect(soft.has('paper')).toBe(true)
+    expect(soft.has('neutral')).toBe(true)
+    expect(soft.has('ink')).toBe(false)
+
+    const moody = rolesFor('moody')
+    expect(moody.has('ink')).toBe(true)
+    expect(moody.has('deep')).toBe(true)
+    expect(moody.has('dusk')).toBe(true)
+    expect(moody.has('paper')).toBe(true)
   })
 
-  it('lists unique roles per mood', () => {
-    expect(moodRoles('balanced').sort()).toEqual(['accent', 'core', 'deep', 'light', 'muted', 'soft'])
-    expect(moodRoles('vivid')).toContain('accent')
-    expect(moodRoles('soft')).toContain('soft')
-    expect(moodRoles('moody')).toContain('dusk')
+  it('samples deterministic role lists for every count and mood', () => {
+    for (const mood of CONCRETE_MOODS) {
+      for (const count of [1, 2, 3, 4, 5, 9, 16]) {
+        const first = sampleMoodRoles(mood, count, seededRandom(42 + count))
+        const second = sampleMoodRoles(mood, count, seededRandom(42 + count))
+        expect(first).toEqual(second)
+        expect(first).toHaveLength(Math.max(1, count))
+        for (const role of first) expect(roleIds).toContain(role)
+      }
+      expect(sampleMoodRoles(mood, 0, seededRandom(1))).toHaveLength(1)
+      expect(sampleMoodRoles(mood, 5, seededRandom(7))).toEqual(
+        expect.arrayContaining([expect.any(String)]),
+      )
+      expect(MOOD_ROLE_PLANS[mood]).toContainEqual(sampleMoodRoles(mood, 5, seededRandom(3)))
+    }
   })
 
-  it('limits add-color roles to the leading roles of each mood', () => {
-    expect(moodAdditionRoles('vivid')).toEqual(['accent', 'core'])
-    expect(moodAdditionRoles('soft')).toEqual(['soft', 'light', 'muted', 'deep'])
-    expect(moodAdditionRoles('balanced')).toEqual(['core', 'light', 'deep', 'accent', 'muted'])
-    expect(moodAdditionRoles('moody')).toEqual(['deep', 'light', 'dusk', 'core', 'muted'])
+  it('returns unique fitting roles for adding a color', () => {
+    for (const mood of CONCRETE_MOODS) {
+      const roles = moodAdditionRoles(mood)
+      expect(roles.length).toBeGreaterThan(0)
+      expect(new Set(roles).size).toBe(roles.length)
+      for (const role of roles) expect(roleIds).toContain(role)
+    }
+    expect(moodAdditionRoles('vivid')).toEqual(expect.arrayContaining(['accent', 'core', 'deep']))
+    expect(moodAdditionRoles('balanced')).toEqual(
+      expect.arrayContaining(['neutral', 'accent', 'light', 'ink']),
+    )
+    expect(moodAdditionRoles('soft')).toEqual(
+      expect.arrayContaining(['soft', 'light', 'paper', 'neutral']),
+    )
+    expect(moodAdditionRoles('moody')).toEqual(
+      expect.arrayContaining(['ink', 'deep', 'dusk', 'paper']),
+    )
   })
 
   it('keeps hue jitter modest and smaller for monochromatic schemes', () => {
