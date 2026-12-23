@@ -8,7 +8,7 @@ export const COLOR_VISION_MODES = [
   'achromatopsia',
 ] as const
 
-/** Shown in the mode picker and the active banner. */
+/** Shown in the mode picker and simulation panel. */
 export const COLOR_VISION_APPROXIMATION_NOTE =
   'Approximation only — not a medical diagnostic.'
 
@@ -151,4 +151,17 @@ export function simulatePalette(
   mode: ColorVisionMode,
 ): string[] {
   return colors.map((hex) => simulateColorVision(hex, mode))
+}
+
+/**
+ * Simulates unlocked swatches in order while leaving locked swatches at their
+ * original colors. Used by the color-vision Apply action and its preview check.
+ */
+export function simulateSwatches(
+  swatches: readonly { hex: string; locked: boolean }[],
+  mode: ColorVisionMode,
+): string[] {
+  return swatches.map((swatch) =>
+    swatch.locked ? swatch.hex : simulateColorVision(swatch.hex, mode),
+  )
 }

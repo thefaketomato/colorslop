@@ -50,7 +50,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [F-14](#f-14--pick-a-new-name-for-the-app) | Feature | P3 | Done | Pick a new name for the app |
 | [F-15](#f-15--unified-swatch-color-editor-ramp--picker) | Feature | P2 | Done | Unified swatch color editor (ramp + picker) |
 | [F-16](#f-16--coolors-style-image-picker-variants-and-color-locations) | Feature | P3 | Exploring | Coolors-style image picker variants and color locations |
-| [F-17](#f-17--apply-color-vision-filter-and-show-dual-swatch-values) | Feature | P2 | Planned | Apply color vision filter and show dual swatch values |
+| [F-17](#f-17--apply-color-vision-filter-and-show-dual-swatch-values) | Feature | P2 | Done | Apply color vision filter and show dual swatch values |
 | [F-18](#f-18--improve-palette-generation-aesthetic-quality) | Feature | P1 | Exploring | Improve palette generation aesthetic quality |
 | [Q-03](#q-03--publish-the-project-on-github) | Quality | P2 | Done | Publish the project on GitHub |
 | [Q-04](#q-04--set-up-github-pages-deployment) | Quality | P2 | Done | Set up GitHub Pages deployment |
@@ -292,14 +292,13 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### F-17 · Apply color vision filter and show dual swatch values
 
-**Priority:** P2 · **Status:** Planned
+**Priority:** P2 · **Status:** Done (2026-12-22)
 
-**Goal:** Let users commit the active color vision simulation to the palette and show before/after values per swatch without a persistent banner.
-
-- **Apply simulation:** Add an action to the Color vision sidebar (e.g. `Apply filter to palette`) that replaces swatch colors with the active simulated colors. Clarify lock handling during implementation (likely apply the palette-wide filter consistently or follow existing locked-swatch rules), but committing must use the normal palette mutation path: one undo snapshot, one durable history record (`colorslop.history.v1`), URL and `localStorage` sync, preserved harmony/mood, and an announcement toast. Automatically set the color vision simulation back to `off` after applying; identity/no-op simulations should not add history.
-- **Remove the banner:** Remove the persistent `ColorVisionBanner` region that appears in normal flow above the palette. Active simulation stays visible through the sidebar trigger/panel, cursor/swatch treatment, and the panel's `Exit simulation` control; update layout docs/tests that assume the banner sits between topbar and palette. Exiting simulation remains non-destructive and does not change the active sidebar.
-- **Dual swatch values:** While a simulation is active, show both the original hex and the altered/simulated hex in each swatch simultaneously (clear labels/visual hierarchy, readable contrast against the simulated background). Keep accessible names and copy actions unambiguous about which value is original vs altered; the simulation remains view-only until explicit Apply, and the color editor/ramp continue to use original values unless specified otherwise.
-- **Coverage:** Add tests for applying simulation colors (undo, durable history, URL/storage sync, harmony/mood, reset to Off), lock behavior, no-op handling, banner removal, and dual original/altered values across all vision modes and responsive layouts.
+**Delivered**
+- **Apply simulation:** Added `simulateSwatches` in `colorVision.ts` (simulates unlocked swatches, locked swatches keep original hex) and `usePalette.applyColorVision(mode)`. Applying uses the shared lock-preserving `applyColors` reducer action (generalized from `applyAdjustments`), recording one undo snapshot, clearing redo, adding one durable history entry, syncing URL/`localStorage`, and preserving harmony/mood. Locked swatches stay untouched; Off, all-locked, and no-change simulations return false and never record history. `ColorVisionPanel` adds a primary **Apply filter to palette** footer button alongside **Exit simulation**, disables Apply with explanatory status/title when unavailable, and moves focus to the Off radio after applying. App resets adjustment previews, sets `visionMode` to Off, announces `Applied <Mode> to palette`, and keeps the panel open.
+- **Banner removed:** Deleted `ColorVisionBanner.tsx`, removed App wiring and `.vision-banner*` CSS/compact overrides, and left no region between topbar and palette. Active simulation remains visible through the trigger label/active state, open/selected panel radios, simulated swatch backgrounds, and dual values.
+- **Dual swatch values:** While simulation is active, each swatch shows labeled **Original** and **Altered** hex values (`swatch__vision-values`/`row`/`label`, `.swatch__hex--altered`) against the simulated background with adaptive `readableInk`. Original hex stays inline-editable (`Edit original color #RRGGBB` / `Original hex code for color N`), main Copy is `Copy original #RRGGBB`, altered value has its own `Copy altered color #RRGGBB` button/toast/check state, and swatch/group accessible names include both values. Color names remain derived from the original hex; color editor, insights, locks, remove, and state keep original colors. Container queries (≤200/≤164/≤94px) and stacked layouts fit both rows down to 320px.
+- **Coverage:** `colorVision.test.ts` covers `simulateSwatches` lock skipping; `paletteState.test.ts` covers `applyColors` validation, locked preservation, undo/redo, and no-ops; `AppColorVision.test.tsx` rewrites/extends coverage for all modes with dual values, original/altered copy, inline original editing, banner-free active state, panel Apply with preserved locks and settings plus undo/redo/history/URL/storage/reset to Off and focus, disabled all-locked/no-op states, sidebar switching/live shortcuts, keyboard/Esc/reload reset, and responsive trigger placement. README/AGENTS updated; verified in a real browser at desktop/mobile sizes and 16-color density.
 
 ### F-18 · Improve palette generation aesthetic quality
 
@@ -371,7 +370,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 **Delivered**
 - Reduced rounded-card palette padding and inter-swatch gap from 6px to 4px while keeping the 14px card radius, dense-column layouts, and action/hex/name sizing. Edge-to-edge bars mode remains at `padding: 0; gap: 0` with square corners.
 - Added shared `ROUNDED_PALETTE_GAP = 4` in `src/config.ts`; `Palette` sets `--palette-gap` inline and CSS uses it for both `padding` and `gap`, so drop-indicator edge math and layout share one source of truth.
-- Updated `AppReorder` coverage for the 4px rounded drop-indicator geometry in columns and stacked rows while retaining the bar-mode geometry assertions; README/AGENTS gutter references updated. Verified in a real browser at desktop/mobile widths, including 16-color dense columns and rounded/bars toggling.
+- Updated `AppReorder` coverage for the 4px rounded drop-indicator geometry in columns and stacked rows while retaining the bar-mode geometry assertions; README/AGENTS gutter references updated. Verified in a real browser at desktop/mobile widths and with 16-color dense columns; bar mode remains covered by geometry assertions.
 
 ---
 

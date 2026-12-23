@@ -128,7 +128,7 @@ export type PaletteAction =
   | { type: 'applySettings'; settings: PaletteSettings; candidates: string[] | null }
   | { type: 'applyExtraction'; extracted: string[]; targetCount: number }
   | { type: 'setColor'; id: string; hex: string }
-  | { type: 'applyAdjustments'; colors: string[] }
+  | { type: 'applyColors'; colors: string[] }
   | { type: 'restoreHistory'; colors: string[]; settings: PaletteSettings }
   | { type: 'toggleLock'; id: string }
   | { type: 'addColor'; hex: string }
@@ -336,7 +336,7 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
       }
     }
 
-    case 'applyAdjustments': {
+    case 'applyColors': {
       if (action.colors.length !== state.swatches.length) return state
 
       const nextColors: string[] = []

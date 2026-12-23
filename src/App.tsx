@@ -17,7 +17,6 @@ import {
   Undo2,
 } from 'lucide-react'
 import { ColorEditorDialog } from './components/ColorEditorDialog'
-import { ColorVisionBanner } from './components/ColorVisionBanner'
 import {
   COLOR_VISION_SIDEBAR_ID,
   ColorVisionPanel,
@@ -54,7 +53,12 @@ import {
   type AdjustmentOffsets,
 } from './lib/adjustments'
 import { copyText } from './lib/clipboard'
-import { COLOR_VISION_OPTIONS, type ColorVisionMode } from './lib/colorVision'
+import {
+  COLOR_VISION_OPTIONS,
+  colorVisionLabel,
+  simulateSwatches,
+  type ColorVisionMode,
+} from './lib/colorVision'
 import { COLOR_NAME_LIST_VARIANT } from './lib/colorNames'
 import type { FavoritePalette } from './lib/favorites'
 import { HARMONY_OPTIONS, MOOD_OPTIONS, type HarmonyMode, type MoodMode } from './lib/harmonies'
@@ -107,6 +111,7 @@ function App() {
     toggleLock,
     setColor,
     applyAdjustments,
+    applyColorVision,
     reorderSwatches,
     paletteHistory,
     restoreHistory,
@@ -148,6 +153,11 @@ function App() {
   const hasAdjustmentChanges =
     hasAdjustmentDraft &&
     displaySwatches.some((swatch, index) => swatch.hex !== swatches[index].hex)
+  const hasVisionChanges =
+    visionMode !== 'off' &&
+    simulateSwatches(swatches, visionMode).some(
+      (hex, index) => hex !== swatches[index].hex,
+    )
   const stacked = shouldStackLayout(stageWidth, swatches.length)
   const compactPickers = shouldUseCompactPickers(stageWidth)
   // Remember which header layout a picker was opened in. If the layout
@@ -288,7 +298,16 @@ function App() {
   const handleVisionSelect = useCallback((mode: ColorVisionMode) => {
     setVisionMode(mode)
   }, [])
-  const handleVisionExit = useCallback(() => setVisionMode('off'), [])
+  const handleApplyColorVision = useCallback((): boolean => {
+    if (visionMode === 'off') return false
+    const label = colorVisionLabel(visionMode)
+    const applied = applyColorVision(visionMode)
+    if (!applied) return false
+    resetAdjustments()
+    setVisionMode('off')
+    notify(`Applied ${label} to palette`)
+    return true
+  }, [applyColorVision, notify, resetAdjustments, visionMode])
 
   // Any sidebar close that leaves focus on its trigger (close button, Esc,
   // Cancel, or keyboard toggle) arms the shared one-shot Space guard.
@@ -917,10 +936,6 @@ function App() {
         )}
       </header>
 
-      {visionMode !== 'off' && (
-        <ColorVisionBanner mode={visionMode} onExit={handleVisionExit} />
-      )}
-
       <Palette
         swatches={displaySwatches}
         stacked={stacked}
@@ -1000,7 +1015,10 @@ function App() {
       {visionOpen && (
         <ColorVisionPanel
           mode={visionMode}
+          canApply={hasVisionChanges}
+          allLocked={allLocked}
           onSelect={handleVisionSelect}
+          onApply={handleApplyColorVision}
           onClose={closeVision}
           triggerRef={visionTriggerRef}
         />

@@ -9,6 +9,7 @@ import {
   isColorVisionMode,
   simulateColorVision,
   simulatePalette,
+  simulateSwatches,
   type ColorVisionMode,
 } from './colorVision'
 
@@ -122,5 +123,24 @@ describe('simulateColorVision', () => {
       source.map((hex) => simulateColorVision(hex, 'deuteranopia')),
     )
     expect(source).toEqual(snapshot)
+  })
+
+  it('simulates unlocked swatches only and leaves locked swatches unchanged', () => {
+    const swatches = [
+      { hex: '#FF0000', locked: false },
+      { hex: '#00FF00', locked: true },
+      { hex: '#0000FF', locked: false },
+    ]
+    expect(simulateSwatches(swatches, 'protanopia')).toEqual([
+      simulateColorVision('#FF0000', 'protanopia'),
+      '#00FF00',
+      simulateColorVision('#0000FF', 'protanopia'),
+    ])
+    expect(simulateSwatches(swatches, 'off')).toEqual(['#FF0000', '#00FF00', '#0000FF'])
+    expect(swatches).toEqual([
+      { hex: '#FF0000', locked: false },
+      { hex: '#00FF00', locked: true },
+      { hex: '#0000FF', locked: false },
+    ])
   })
 })

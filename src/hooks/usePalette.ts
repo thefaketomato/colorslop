@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { PALETTE_LIMITS } from '../config'
 import { adjustSwatches, type AdjustmentOffsets } from '../lib/adjustments'
 import { normalizeHex } from '../lib/color'
+import { simulateSwatches, type ColorVisionMode } from '../lib/colorVision'
 import type { FavoritePalette } from '../lib/favorites'
 import { generateAdditionalColor, generatePalette } from '../lib/generator'
 import {
@@ -244,8 +245,28 @@ export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFEREN
       const adjusted = adjustSwatches(latest.swatches, offsets).map((swatch) => swatch.hex)
       if (adjusted.every((hex, index) => hex === latest.swatches[index].hex)) return false
 
-      dispatch({ type: 'applyAdjustments', colors: adjusted })
+      dispatch({ type: 'applyColors', colors: adjusted })
       recordHistory(adjusted, latest.settings)
+      return true
+    },
+    [recordHistory],
+  )
+
+  /**
+   * Commits the active color-vision simulation as one undo/history step.
+   * Locked swatches stay untouched; no-op simulations return false.
+   */
+  const applyColorVision = useCallback(
+    (mode: ColorVisionMode): boolean => {
+      if (mode === 'off') return false
+      const latest = latestRef.current
+      const simulated = simulateSwatches(latest.swatches, mode)
+      if (simulated.every((hex, index) => hex === latest.swatches[index].hex)) {
+        return false
+      }
+
+      dispatch({ type: 'applyColors', colors: simulated })
+      recordHistory(simulated, latest.settings)
       return true
     },
     [recordHistory],
@@ -379,6 +400,7 @@ export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFEREN
     toggleLock,
     setColor,
     applyAdjustments,
+    applyColorVision,
     reorderSwatches,
     restoreHistory,
     restoreFavorite,

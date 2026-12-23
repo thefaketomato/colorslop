@@ -61,14 +61,17 @@ export function ColorSwatch({
   focusWithSpaceGuard,
   showColorNames,
 }: ColorSwatchProps) {
-  // Simulation is view-only: the swatch background uses the simulated color
-  // while hex labels, editing, copying, and state all keep the original hex.
+  // Simulation is view-only until Apply: the swatch background and ink use the
+  // simulated color, dual values show original + altered, and editing/copying
+  // original values plus palette state keep the original hex.
+  const isSimulating = visionMode !== 'off'
   const displayHex = simulateColorVision(swatch.hex, visionMode)
   const ink = readableInk(displayHex)
   const [isEditing, setIsEditing] = useState(false)
   const [draft, setDraft] = useState(swatch.hex)
   const [error, setError] = useState<string | null>(null)
   const [copied, flashCopied] = useTransientFlag(1600)
+  const [alteredCopied, flashAlteredCopied] = useTransientFlag(1600)
 
   const inputRef = useRef<HTMLInputElement>(null)
   const hexButtonRef = useRef<HTMLButtonElement>(null)
@@ -147,7 +150,17 @@ export function ColorSwatch({
     const ok = await copyText(swatch.hex)
     if (ok) {
       flashCopied()
-      onNotify(`Copied ${swatch.hex}`)
+      onNotify(isSimulating ? `Copied original ${swatch.hex}` : `Copied ${swatch.hex}`)
+    } else {
+      onNotify("Couldn't copy to clipboard")
+    }
+  }
+
+  const handleCopyAltered = async () => {
+    const ok = await copyText(displayHex)
+    if (ok) {
+      flashAlteredCopied()
+      onNotify(`Copied altered ${displayHex}`)
     } else {
       onNotify("Couldn't copy to clipboard")
     }
@@ -195,14 +208,64 @@ export function ColorSwatch({
     onMove(swatch.id, delta)
   }
 
+  const groupLabel = isSimulating
+    ? `Color ${index + 1} of ${total}: ${swatch.hex} original, ${displayHex} altered${swatch.locked ? ', locked' : ''}`
+    : `Color ${index + 1} of ${total}: ${swatch.hex}${swatch.locked ? ', locked' : ''}`
+
+  const originalControl = isEditing ? (
+    <form className="hex-editor" onSubmit={handleSubmit} noValidate>
+      <input
+        ref={inputRef}
+        className="hex-editor__input"
+        type="text"
+        value={draft}
+        onChange={(event) => handleDraftChange(event.target.value)}
+        onBlur={handleEditorBlur}
+        onKeyDown={handleEditorKeyDown}
+        aria-label={
+          isSimulating
+            ? `Original hex code for color ${index + 1}`
+            : `Hex code for color ${index + 1}`
+        }
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="characters"
+        spellCheck={false}
+        maxLength={12}
+      />
+      {error && (
+        <span id={errorId} className="hex-editor__error" role="alert">
+          {error}
+        </span>
+      )}
+    </form>
+  ) : (
+    <button
+      ref={hexButtonRef}
+      type="button"
+      className="swatch__hex"
+      onClick={startEditing}
+      title={isSimulating ? 'Edit original hex code' : 'Edit hex code'}
+      aria-label={
+        isSimulating
+          ? `Edit original color ${swatch.hex}`
+          : `Edit color ${swatch.hex}`
+      }
+    >
+      {swatch.hex}
+    </button>
+  )
+
   return (
     <div
       className={`swatch${swatch.locked ? ' swatch--locked' : ''}${isDragging ? ' is-dragging' : ''}`}
       style={style}
       role="group"
-      aria-label={`Color ${index + 1} of ${total}: ${swatch.hex}${swatch.locked ? ', locked' : ''}`}
+      aria-label={groupLabel}
       data-swatch-id={swatch.id}
-      data-vision={visionMode === 'off' ? undefined : visionMode}
+      data-vision={isSimulating ? visionMode : undefined}
       onKeyDown={(event) => handleReorderKeyDown(event, false)}
     >
       <div className="swatch__reorder">
@@ -249,42 +312,27 @@ export function ColorSwatch({
               {colorName}
             </span>
           ) : null}
-          {isEditing ? (
-            <form className="hex-editor" onSubmit={handleSubmit} noValidate>
-              <input
-                ref={inputRef}
-                className="hex-editor__input"
-                type="text"
-                value={draft}
-                onChange={(event) => handleDraftChange(event.target.value)}
-                onBlur={handleEditorBlur}
-                onKeyDown={handleEditorKeyDown}
-                aria-label={`Hex code for color ${index + 1}`}
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? errorId : undefined}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="characters"
-                spellCheck={false}
-                maxLength={12}
-              />
-              {error && (
-                <span id={errorId} className="hex-editor__error" role="alert">
-                  {error}
-                </span>
-              )}
-            </form>
+          {isSimulating ? (
+            <div className="swatch__vision-values">
+              <div className="swatch__vision-row swatch__vision-row--original">
+                <span className="swatch__vision-label">Original</span>
+                {originalControl}
+              </div>
+              <div className="swatch__vision-row swatch__vision-row--altered">
+                <span className="swatch__vision-label">Altered</span>
+                <button
+                  type="button"
+                  className={`swatch__hex swatch__hex--altered${alteredCopied ? ' is-copied' : ''}`}
+                  onClick={handleCopyAltered}
+                  aria-label={`Copy altered color ${displayHex}`}
+                  title={alteredCopied ? 'Copied!' : 'Copy altered hex code'}
+                >
+                  {displayHex}
+                </button>
+              </div>
+            </div>
           ) : (
-            <button
-              ref={hexButtonRef}
-              type="button"
-              className="swatch__hex"
-              onClick={startEditing}
-              title="Edit hex code"
-              aria-label={`Edit color ${swatch.hex}`}
-            >
-              {swatch.hex}
-            </button>
+            originalControl
           )}
         </div>
 
@@ -308,8 +356,14 @@ export function ColorSwatch({
             type="button"
             className={`swatch-action${copied ? ' is-active' : ''}`}
             onClick={handleCopy}
-            aria-label={`Copy ${swatch.hex}`}
-            title={copied ? 'Copied!' : 'Copy hex code'}
+            aria-label={isSimulating ? `Copy original ${swatch.hex}` : `Copy ${swatch.hex}`}
+            title={
+              copied
+                ? 'Copied!'
+                : isSimulating
+                  ? 'Copy original hex code'
+                  : 'Copy hex code'
+            }
           >
             {copied ? (
               <Check size={17} strokeWidth={2.6} aria-hidden="true" />

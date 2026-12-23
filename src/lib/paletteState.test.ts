@@ -751,17 +751,17 @@ describe('paletteReducer reorder', () => {
   })
 })
 
-describe('paletteReducer applyAdjustments', () => {
+describe('paletteReducer applyColors', () => {
   const ORIGINAL = ['#111111', '#222222', '#333333', '#444444', '#555555']
   const LOCKS = [false, true, false, true, false]
 
-  it('applies adjusted colors to unlocked swatches with one undo snapshot', () => {
+  it('applies bulk colors to unlocked swatches with one undo snapshot and redo', () => {
     let state = stateFrom(fixedSwatches(ORIGINAL, LOCKS), TRIADIC)
     const originalIds = state.swatches.map((swatch) => swatch.id)
     const lockedObjects = [state.swatches[1], state.swatches[3]]
 
     state = paletteReducer(state, {
-      type: 'applyAdjustments',
+      type: 'applyColors',
       colors: ['#aa0000', '#ff2222', '#aa1111', '#ff4444', '#aa2222'],
     })
 
@@ -783,27 +783,40 @@ describe('paletteReducer applyAdjustments', () => {
     const undone = paletteReducer(state, { type: 'undo' })
     expect(undone.swatches.map((swatch) => swatch.hex)).toEqual(ORIGINAL)
     expect(undone.swatches.map((swatch) => swatch.locked)).toEqual(LOCKS)
+    expect(undone.future).toHaveLength(1)
+
+    const redone = paletteReducer(undone, { type: 'redo' })
+    expect(redone.swatches.map((swatch) => swatch.hex)).toEqual([
+      '#AA0000',
+      '#222222',
+      '#AA1111',
+      '#444444',
+      '#AA2222',
+    ])
+    expect(redone.swatches.map((swatch) => swatch.locked)).toEqual(LOCKS)
+    expect(redone.history).toHaveLength(1)
+    expect(redone.future).toHaveLength(0)
   })
 
   it('ignores malformed, all-locked, or identical actions without adding history', () => {
     const state = stateFrom(fixedSwatches(ORIGINAL, LOCKS))
-    expect(paletteReducer(state, { type: 'applyAdjustments', colors: ['#AA0000'] })).toBe(state)
+    expect(paletteReducer(state, { type: 'applyColors', colors: ['#AA0000'] })).toBe(state)
     expect(
       paletteReducer(state, {
-        type: 'applyAdjustments',
+        type: 'applyColors',
         colors: ['#AA0000', '#AA1111', '#AA2222', '#AA3333', 'nope'],
       }),
     ).toBe(state)
     expect(
       paletteReducer(state, {
-        type: 'applyAdjustments',
+        type: 'applyColors',
         colors: [...ORIGINAL],
       }),
     ).toBe(state)
 
     const lockedAll = stateFrom(fixedSwatches(['#111111', '#222222'], [true, true]))
     expect(
-      paletteReducer(lockedAll, { type: 'applyAdjustments', colors: ['#AAAAAA', '#BBBBBB'] }),
+      paletteReducer(lockedAll, { type: 'applyColors', colors: ['#AAAAAA', '#BBBBBB'] }),
     ).toBe(lockedAll)
   })
 })

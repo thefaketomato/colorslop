@@ -14,7 +14,10 @@ export const COLOR_VISION_SIDEBAR_ID = 'palette-color-vision-sidebar'
 
 interface ColorVisionPanelProps {
   mode: ColorVisionMode
+  canApply: boolean
+  allLocked: boolean
   onSelect: (mode: ColorVisionMode) => void
+  onApply: () => boolean
   onClose: () => void
   triggerRef: RefObject<HTMLButtonElement | null>
 }
@@ -39,7 +42,10 @@ function VisionGlyph({ mode }: { mode: ColorVisionMode }) {
 
 export function ColorVisionPanel({
   mode,
+  canApply,
+  allLocked,
   onSelect,
+  onApply,
   onClose,
   triggerRef,
 }: ColorVisionPanelProps) {
@@ -64,6 +70,14 @@ export function ColorVisionPanel({
     onClose()
     triggerRef.current?.focus()
   }, [onClose, triggerRef])
+
+  const handleApply = useCallback(() => {
+    if (!onApply()) return
+    // Applying switches the simulation to Off and disables this button; keep
+    // keyboard focus inside the panel on the selected Off radio.
+    setFocusIndex(0)
+    optionRefs.current[0]?.focus()
+  }, [onApply])
 
   // Escape closes the docked sidebar when focus is inside it, on the trigger,
   // or on the page itself. Pickers keep their own Escape.
@@ -120,6 +134,21 @@ export function ColorVisionPanel({
     mode === 'off'
       ? 'Off — original palette colors'
       : `Simulating ${colorVisionLabel(mode).toLowerCase()}`
+  const applyDisabled = mode === 'off' || allLocked || !canApply
+  const applyDisabledReason =
+    mode === 'off'
+      ? 'Choose a simulation mode to apply'
+      : allLocked
+        ? 'All colors are locked'
+        : !canApply
+          ? 'No colors would change'
+          : 'Apply altered colors to unlocked swatches'
+  const footerStatus =
+    mode !== 'off' && allLocked
+      ? 'All colors are locked'
+      : mode !== 'off' && !canApply
+        ? 'No colors would change'
+        : statusLabel
 
   return (
     <aside
@@ -192,24 +221,38 @@ export function ColorVisionPanel({
             <span>{COLOR_VISION_APPROXIMATION_NOTE}</span>
           </p>
           <p className="vision-panel__note">
-            Simulation is view-only. Swatch backgrounds and adaptive label ink update live,
-            while hex codes, copying, editing, locks, undo, URLs, storage, and insights keep
-            the original colors. Reloading resets simulation to Off.
+            Simulation is a preview. Swatch backgrounds and adaptive ink update live, and each
+            swatch shows both original and altered values. Editing, copying originals, locks,
+            undo, URLs, storage, and insights keep the original colors. Applying commits the
+            altered colors for unlocked swatches as one undo/history step and returns simulation
+            to Off; locked swatches stay unchanged. Reloading resets simulation to Off.
           </p>
         </div>
       </div>
 
       <footer className="insights-panel__footer vision-panel__footer">
-        <span className="insights-panel__footnote">{statusLabel}</span>
-        <button
-          type="button"
-          className="vision-panel__exit-button"
-          onClick={() => onSelect('off')}
-          disabled={mode === 'off'}
-        >
-          <EyeOff size={14} strokeWidth={2.2} aria-hidden="true" />
-          <span>Exit simulation</span>
-        </button>
+        <span className="insights-panel__footnote">{footerStatus}</span>
+        <div className="vision-panel__actions">
+          <button
+            type="button"
+            className="vision-panel__apply-button"
+            onClick={handleApply}
+            disabled={applyDisabled}
+            title={applyDisabledReason}
+          >
+            <Check size={14} strokeWidth={2.5} aria-hidden="true" />
+            <span>Apply filter to palette</span>
+          </button>
+          <button
+            type="button"
+            className="vision-panel__exit-button"
+            onClick={() => onSelect('off')}
+            disabled={mode === 'off'}
+          >
+            <EyeOff size={14} strokeWidth={2.2} aria-hidden="true" />
+            <span>Exit simulation</span>
+          </button>
+        </div>
       </footer>
     </aside>
   )
