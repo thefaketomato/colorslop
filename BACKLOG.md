@@ -43,7 +43,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [B-02](#b-02--sync-palette-state-across-browser-tabs) | Bug | P2 | Confirmed | Sync palette state across browser tabs |
 | [B-03](#b-03--handle-canceled-native-color-picker-sessions) | Bug | P2 | Done | Handle canceled native color picker sessions |
 | [B-04](#b-04--cross-browser-audit-and-fixes) | Bug | P2 | Done | Cross-browser audit and fixes |
-| [B-05](#b-05--stacked-swatch-move-buttons-point-up-and-down) | Bug | P2 | Confirmed | Stacked swatch move buttons point up and down |
+| [B-05](#b-05--stacked-swatch-move-buttons-point-up-and-down) | Bug | P2 | Done | Stacked swatch move buttons point up and down |
 | [B-06](#b-06--slightly-tighten-rounded-swatch-spacing) | Bug | P2 | Planned | Slightly tighten rounded swatch spacing |
 | [Q-01](#q-01--browser-based-layout-and-interaction-smoke-suite) | Quality | P2 | Planned | Browser-based layout and interaction smoke suite |
 | [Q-02](#q-02--centralized-versioned-storage-migrations) | Quality | P2 | Planned | Centralized versioned storage migrations |
@@ -358,11 +358,11 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### B-05 · Stacked swatch move buttons point up and down
 
-**Priority:** P2 · **Status:** Confirmed
+**Priority:** P2 · **Status:** Done (2026-12-22)
 
-- **Current:** `ColorSwatch` always renders `ChevronLeft`/`ChevronRight` and labels its move buttons `Move color #RRGGBB left/right` (titles `Move left/right`), even when `Palette` is in `.palette--stacked` mobile/stacked-row layout, where the same `-1`/`+1` move buttons reorder swatches vertically.
-- **Expected:** In stacked rows the move buttons show up/down chevrons and use matching accessible names/titles (`Move color #RRGGBB up/down`, `Move up/down`); columns keep left/right chevrons and labels. The existing reorder handler already maps both ArrowLeft/ArrowUp to `-1` and ArrowRight/ArrowDown to `+1`, so no behavior or state changes are needed.
-- **Implementation notes:** Pass the stacked orientation (or equivalent) from `Palette` into `ColorSwatch`; keep disabled first/last states, stable `key={swatch.id}` focus retention, drag handle behavior, and `aria-keyshortcuts` coherent. Update reorder tests and docs that assert `Move color ... left/right` names, and verify at stacked breakpoints (stage ≤640px or dense columns) via mouse/keyboard.
+**Delivered**
+- `Palette` passes the `stacked` layout flag into `ColorSwatch`. Columns keep left/right chevrons, `Move color #RRGGBB left/right` labels, and `Move left/right` titles; stacked rows render up/down chevrons with `Move color #RRGGBB up/down` labels and `Move up/down` titles. Disabled first/last states, stable IDs/focus retention, keyboard axes, drag handle behavior, and URL/storage/history/undo semantics are unchanged.
+- Covered in `AppReorder.test.tsx` for column icons/labels, stacked up/down labels/icons and vertical moves (including 16-color dense stacked palettes), focus retention, and disabled states; README/AGENTS updated.
 
 ### B-06 · Slightly tighten rounded swatch spacing
 

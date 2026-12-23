@@ -92,6 +92,10 @@ describe('swatch reordering', () => {
     const moveRight = screen.getByRole('button', { name: 'Move color #FF0000 right' })
     expect(moveLeft).toBeDisabled()
     expect(moveRight).toBeEnabled()
+    expect(moveLeft.querySelector('svg')).toHaveClass('lucide-chevron-left')
+    expect(moveRight.querySelector('svg')).toHaveClass('lucide-chevron-right')
+    expect(moveLeft).toHaveAttribute('title', 'Move left')
+    expect(moveRight).toHaveAttribute('title', 'Move right')
 
     moveRight.focus()
     await user.keyboard('{Enter}')
@@ -121,6 +125,43 @@ describe('swatch reordering', () => {
     expect(getUrlParam('palette')).toBe(colors.map((hex) => hex.slice(1)).join('-'))
     expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}').colors).toEqual(colors)
     expect(screen.getByRole('button', { name: 'Undo last change' })).toBeDisabled()
+  })
+
+  it('points move buttons up and down in stacked layout while keeping left/right in columns', async () => {
+    const user = userEvent.setup()
+    const originalWidth = window.innerWidth
+    try {
+      const colors = BASE_PALETTE.slice(0, 3)
+      setViewportWidth(400)
+      renderWithPalette(colors)
+      expect(document.querySelector('.palette')).toHaveClass('palette--stacked')
+      expect(screen.queryByRole('button', { name: 'Move color #FF0000 left' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Move color #FF0000 right' })).toBeNull()
+
+      const up = screen.getByRole('button', { name: 'Move color #FF0000 up' })
+      const down = screen.getByRole('button', { name: 'Move color #FF0000 down' })
+      expect(up).toBeDisabled()
+      expect(down).toBeEnabled()
+      expect(up).toHaveAttribute('title', 'Move up')
+      expect(down).toHaveAttribute('title', 'Move down')
+      expect(up.querySelector('svg')).toHaveClass('lucide-chevron-up')
+      expect(down.querySelector('svg')).toHaveClass('lucide-chevron-down')
+
+      const firstSwatch = getSwatchElements()[0]
+      down.focus()
+      await user.keyboard('{Enter}')
+      expect(getHexes()).toEqual(['#00FF00', '#FF0000', '#0000FF'])
+      expect(getSwatchElements()[1]).toBe(firstSwatch)
+      expect(screen.getByRole('button', { name: 'Move color #FF0000 down' })).toHaveFocus()
+      expect(screen.getByRole('button', { name: 'Move color #FF0000 up' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Move color #FF0000 down' })).toBeEnabled()
+
+      await user.click(screen.getByRole('button', { name: 'Move color #FF0000 up' }))
+      expect(getHexes()).toEqual(colors)
+      expect(getUrlParam('palette')).toBe(colors.map((hex) => hex.slice(1)).join('-'))
+    } finally {
+      act(() => setViewportWidth(originalWidth))
+    }
   })
 
   it('supports drag-handle arrow keys and Alt+Arrow shortcuts while preserving focus', async () => {
@@ -298,7 +339,9 @@ describe('swatch reordering', () => {
     setUrlPalette(sixteen)
     render(<App />)
     const lastHex = sixteen[15]
-    await user.click(screen.getByRole('button', { name: `Move color ${lastHex} left` }))
+    // 16 colors at the default jsdom width use the dense stacked layout.
+    expect(document.querySelector('.palette')).toHaveClass('palette--stacked')
+    await user.click(screen.getByRole('button', { name: `Move color ${lastHex} up` }))
     expect(getHexes()[14]).toBe(lastHex)
     expect(getHexes()[15]).toBe(sixteen[14])
     expect(getSwatchElements()).toHaveLength(16)

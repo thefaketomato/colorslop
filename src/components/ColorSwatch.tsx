@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, KeyboardEvent } from 'react'
 import {
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Copy,
   GripVertical,
   Lock,
@@ -23,6 +25,7 @@ interface ColorSwatchProps {
   swatch: Swatch
   index: number
   total: number
+  stacked: boolean
   canRemove: boolean
   visionMode: ColorVisionMode
   isDragging: boolean
@@ -45,6 +48,7 @@ export function ColorSwatch({
   swatch,
   index,
   total,
+  stacked,
   canRemove,
   visionMode,
   isDragging,
@@ -160,8 +164,12 @@ export function ColorSwatch({
     '--ink': ink,
   }
   const errorId = `hex-error-${swatch.id}`
-  const canMoveLeft = index > 0
-  const canMoveRight = index < total - 1
+  const canMovePrevious = index > 0
+  const canMoveNext = index < total - 1
+  const movePreviousLabel = stacked ? 'up' : 'left'
+  const moveNextLabel = stacked ? 'down' : 'right'
+  const MovePreviousIcon = stacked ? ChevronUp : ChevronLeft
+  const MoveNextIcon = stacked ? ChevronDown : ChevronRight
 
   const handleReorderKeyDown = (
     event: KeyboardEvent<HTMLElement>,
@@ -178,7 +186,7 @@ export function ColorSwatch({
     if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') delta = -1
     if (event.key === 'ArrowRight' || event.key === 'ArrowDown') delta = 1
     if (delta === null) return
-    if ((delta === -1 && !canMoveLeft) || (delta === 1 && !canMoveRight)) {
+    if ((delta === -1 && !canMovePrevious) || (delta === 1 && !canMoveNext)) {
       event.preventDefault()
       return
     }
@@ -216,21 +224,21 @@ export function ColorSwatch({
             type="button"
             className="swatch__move-button"
             onClick={() => onMove(swatch.id, -1)}
-            disabled={!canMoveLeft}
-            aria-label={`Move color ${swatch.hex} left`}
-            title="Move left"
+            disabled={!canMovePrevious}
+            aria-label={`Move color ${swatch.hex} ${movePreviousLabel}`}
+            title={`Move ${movePreviousLabel}`}
           >
-            <ChevronLeft size={15} strokeWidth={2.4} aria-hidden="true" />
+            <MovePreviousIcon size={15} strokeWidth={2.4} aria-hidden="true" />
           </button>
           <button
             type="button"
             className="swatch__move-button"
             onClick={() => onMove(swatch.id, 1)}
-            disabled={!canMoveRight}
-            aria-label={`Move color ${swatch.hex} right`}
-            title="Move right"
+            disabled={!canMoveNext}
+            aria-label={`Move color ${swatch.hex} ${moveNextLabel}`}
+            title={`Move ${moveNextLabel}`}
           >
-            <ChevronRight size={15} strokeWidth={2.4} aria-hidden="true" />
+            <MoveNextIcon size={15} strokeWidth={2.4} aria-hidden="true" />
           </button>
         </div>
       </div>

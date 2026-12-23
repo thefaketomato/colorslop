@@ -264,6 +264,7 @@ export function Palette({
           swatch={swatch}
           index={index}
           total={swatches.length}
+          stacked={stacked}
           canRemove={canRemove}
           visionMode={visionMode}
           isDragging={draggingId === swatch.id}
