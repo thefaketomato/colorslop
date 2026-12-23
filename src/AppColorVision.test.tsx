@@ -127,7 +127,7 @@ describe('color vision simulation', () => {
     expect(trigger).toHaveAttribute('aria-controls', COLOR_VISION_SIDEBAR_ID)
     expect(within(panel).getByRole('heading', { name: 'Color vision simulation' })).toBeInTheDocument()
     expect(within(panel).getByText(new RegExp(COLOR_VISION_APPROXIMATION_NOTE))).toBeInTheDocument()
-    expect(within(panel).getByText(/shows both original and altered values/)).toBeInTheDocument()
+    expect(within(panel).getByText(/shows its original value alongside the active effect name/)).toBeInTheDocument()
     expect(within(panel).getByText(/Reloading resets simulation to Off/)).toBeInTheDocument()
     expect(within(panel).getByRole('button', { name: 'Exit simulation' })).toBeDisabled()
     expect(within(panel).getByRole('button', { name: 'Apply filter to palette' })).toBeDisabled()
@@ -187,10 +187,11 @@ describe('color vision simulation', () => {
       colors.forEach((hex, index) => {
         const simulated = simulateColorVision(hex, mode)
         const swatch = screen.getByRole('group', {
-          name: `Color ${index + 1} of ${colors.length}: ${hex} original, ${simulated} altered`,
+          name: `Color ${index + 1} of ${colors.length}: ${hex} original, ${simulated} ${label.toLowerCase()}`,
         })
         expect(within(swatch).getByText('Original')).toBeInTheDocument()
-        expect(within(swatch).getByText('Altered')).toBeInTheDocument()
+        expect(within(swatch).getByText(label)).toBeInTheDocument()
+        expect(within(swatch).queryByText('Altered')).toBeNull()
         expect(
           within(swatch).getByRole('button', { name: `Edit original color ${hex}` }),
         ).toBeInTheDocument()
@@ -198,7 +199,9 @@ describe('color vision simulation', () => {
           within(swatch).getByRole('button', { name: `Copy original ${hex}` }),
         ).toBeInTheDocument()
         expect(
-          within(swatch).getByRole('button', { name: `Copy altered color ${simulated}` }),
+          within(swatch).getByRole('button', {
+            name: `Copy ${label.toLowerCase()} color ${simulated}`,
+          }),
         ).toBeInTheDocument()
       })
 
@@ -216,10 +219,10 @@ describe('color vision simulation', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Copied original #FF0000')
 
     await user.click(
-      screen.getByRole('button', { name: `Copy altered color ${firstAltered}` }),
+      screen.getByRole('button', { name: `Copy achromatopsia color ${firstAltered}` }),
     )
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(firstAltered))
-    expect(screen.getByRole('status')).toHaveTextContent(`Copied altered ${firstAltered}`)
+    expect(screen.getByRole('status')).toHaveTextContent(`Copied achromatopsia ${firstAltered}`)
 
     // Inline editing remains anchored to the original color.
     await user.click(screen.getByRole('button', { name: 'Edit original color #FF0000' }))

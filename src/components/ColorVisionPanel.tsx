@@ -142,7 +142,7 @@ export function ColorVisionPanel({
         ? 'All colors are locked'
         : !canApply
           ? 'No colors would change'
-          : 'Apply altered colors to unlocked swatches'
+          : 'Apply simulated colors to unlocked swatches'
   const footerStatus =
     mode !== 'off' && allLocked
       ? 'All colors are locked'
@@ -222,10 +222,11 @@ export function ColorVisionPanel({
           </p>
           <p className="vision-panel__note">
             Simulation is a preview. Swatch backgrounds and adaptive ink update live, and each
-            swatch shows both original and altered values. Editing, copying originals, locks,
-            undo, URLs, storage, and insights keep the original colors. Applying commits the
-            altered colors for unlocked swatches as one undo/history step and returns simulation
-            to Off; locked swatches stay unchanged. Reloading resets simulation to Off.
+            swatch shows its original value alongside the active effect name (for example
+            Protanopia or Achromatopsia). Editing, copying originals, locks, undo, URLs, storage,
+            and insights keep the original colors. Applying commits the simulated colors for
+            unlocked swatches as one undo/history step and returns simulation to Off; locked
+            swatches stay unchanged. Reloading resets simulation to Off.
           </p>
         </div>
       </div>

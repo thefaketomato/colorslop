@@ -18,7 +18,11 @@ import { useTransientFlag } from '../hooks/useTransientFlag'
 import { normalizeHex, readableInk } from '../lib/color'
 import { colorNameForHex } from '../lib/colorNames'
 import { copyText } from '../lib/clipboard'
-import { simulateColorVision, type ColorVisionMode } from '../lib/colorVision'
+import {
+  colorVisionLabel,
+  simulateColorVision,
+  type ColorVisionMode,
+} from '../lib/colorVision'
 import type { Swatch } from '../lib/paletteState'
 
 interface ColorSwatchProps {
@@ -62,9 +66,11 @@ export function ColorSwatch({
   showColorNames,
 }: ColorSwatchProps) {
   // Simulation is view-only until Apply: the swatch background and ink use the
-  // simulated color, dual values show original + altered, and editing/copying
-  // original values plus palette state keep the original hex.
+  // simulated color, dual values show original + the active effect name, and
+  // editing/copying original values plus palette state keep the original hex.
   const isSimulating = visionMode !== 'off'
+  const visionLabel = colorVisionLabel(visionMode)
+  const visionName = visionLabel.toLowerCase()
   const displayHex = simulateColorVision(swatch.hex, visionMode)
   const ink = readableInk(displayHex)
   const [isEditing, setIsEditing] = useState(false)
@@ -160,7 +166,7 @@ export function ColorSwatch({
     const ok = await copyText(displayHex)
     if (ok) {
       flashAlteredCopied()
-      onNotify(`Copied altered ${displayHex}`)
+      onNotify(`Copied ${visionName} ${displayHex}`)
     } else {
       onNotify("Couldn't copy to clipboard")
     }
@@ -209,7 +215,7 @@ export function ColorSwatch({
   }
 
   const groupLabel = isSimulating
-    ? `Color ${index + 1} of ${total}: ${swatch.hex} original, ${displayHex} altered${swatch.locked ? ', locked' : ''}`
+    ? `Color ${index + 1} of ${total}: ${swatch.hex} original, ${displayHex} ${visionName}${swatch.locked ? ', locked' : ''}`
     : `Color ${index + 1} of ${total}: ${swatch.hex}${swatch.locked ? ', locked' : ''}`
 
   const originalControl = isEditing ? (
@@ -319,13 +325,13 @@ export function ColorSwatch({
                 {originalControl}
               </div>
               <div className="swatch__vision-row swatch__vision-row--altered">
-                <span className="swatch__vision-label">Altered</span>
+                <span className="swatch__vision-label">{visionLabel}</span>
                 <button
                   type="button"
                   className={`swatch__hex swatch__hex--altered${alteredCopied ? ' is-copied' : ''}`}
                   onClick={handleCopyAltered}
-                  aria-label={`Copy altered color ${displayHex}`}
-                  title={alteredCopied ? 'Copied!' : 'Copy altered hex code'}
+                  aria-label={`Copy ${visionName} color ${displayHex}`}
+                  title={alteredCopied ? 'Copied!' : `Copy ${visionName} hex code`}
                 >
                   {displayHex}
                 </button>
