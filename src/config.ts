@@ -29,6 +29,8 @@ export const LEGACY_FAVORITES_STORAGE_KEY = 'hueshift.favorites.v1'
 
 /** Below this width a column gets too cramped and the palette switches to rows. */
 export const MIN_COLUMN_WIDTH = 66
+/** Outer padding and gutter for rounded swatch cards (shared by CSS and drag geometry). */
+export const ROUNDED_PALETTE_GAP = 4
 /** Phones and very narrow windows always use stacked rows. */
 export const STACKED_BREAKPOINT = 640
 /** Below this width the harmony/mood pickers move to a second header row. */

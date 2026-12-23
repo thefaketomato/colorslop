@@ -44,7 +44,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [B-03](#b-03--handle-canceled-native-color-picker-sessions) | Bug | P2 | Done | Handle canceled native color picker sessions |
 | [B-04](#b-04--cross-browser-audit-and-fixes) | Bug | P2 | Done | Cross-browser audit and fixes |
 | [B-05](#b-05--stacked-swatch-move-buttons-point-up-and-down) | Bug | P2 | Done | Stacked swatch move buttons point up and down |
-| [B-06](#b-06--slightly-tighten-rounded-swatch-spacing) | Bug | P2 | Planned | Slightly tighten rounded swatch spacing |
+| [B-06](#b-06--slightly-tighten-rounded-swatch-spacing) | Bug | P2 | Done | Slightly tighten rounded swatch spacing |
 | [Q-01](#q-01--browser-based-layout-and-interaction-smoke-suite) | Quality | P2 | Planned | Browser-based layout and interaction smoke suite |
 | [Q-02](#q-02--centralized-versioned-storage-migrations) | Quality | P2 | Planned | Centralized versioned storage migrations |
 | [F-14](#f-14--pick-a-new-name-for-the-app) | Feature | P3 | Done | Pick a new name for the app |
@@ -366,11 +366,12 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### B-06 · Slightly tighten rounded swatch spacing
 
-**Priority:** P2 · **Status:** Planned
+**Priority:** P2 · **Status:** Done (2026-12-22)
 
-- **Current:** Rounded-card mode uses `.palette { padding: 6px; gap: 6px }` (and `PALETTE_GAP = 6` in `Palette.tsx` for drop-indicator positioning); the user finds the spacing slightly too wide.
-- **Expected:** Reduce the outer palette padding and inter-swatch gutter modestly for rounded cards—try 4px (or 5px if visual review shows 4px is too tight)—while keeping the 14px card radius, dense-layout readability, touch targets, and all action/hex/name layout behavior. Edge-to-edge bars mode must remain unchanged (`padding: 0`, `gap: 0`, square corners).
-- **Implementation notes:** Keep CSS and JS drag geometry in sync (`.palette` padding/gap, `PALETTE_GAP`, rounded vs bar edge inset and indicator inset/line sizes); derive them from one shared value or CSS custom property where practical. Update `AppReorder` drop-indicator tests, README/AGENTS gutter descriptions (currently “6px”), and verify columns + stacked rows at 320–1440px, 16-color dense columns, and rounded/bars toggle; no palette state, persistence, or undo changes.
+**Delivered**
+- Reduced rounded-card palette padding and inter-swatch gap from 6px to 4px while keeping the 14px card radius, dense-column layouts, and action/hex/name sizing. Edge-to-edge bars mode remains at `padding: 0; gap: 0` with square corners.
+- Added shared `ROUNDED_PALETTE_GAP = 4` in `src/config.ts`; `Palette` sets `--palette-gap` inline and CSS uses it for both `padding` and `gap`, so drop-indicator edge math and layout share one source of truth.
+- Updated `AppReorder` coverage for the 4px rounded drop-indicator geometry in columns and stacked rows while retaining the bar-mode geometry assertions; README/AGENTS gutter references updated. Verified in a real browser at desktop/mobile widths, including 16-color dense columns and rounded/bars toggling.
 
 ---
 

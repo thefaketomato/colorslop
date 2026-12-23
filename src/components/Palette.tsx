@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
+import { ROUNDED_PALETTE_GAP } from '../config'
 import type { ColorVisionMode } from '../lib/colorVision'
 import type { Swatch } from '../lib/paletteState'
 import { ColorSwatch } from './ColorSwatch'
@@ -35,7 +36,9 @@ interface DropIndicator {
 }
 
 const SWATCH_SELECTOR = '.swatch[data-swatch-id]'
-const PALETTE_GAP = 6
+const PALETTE_STYLE = {
+  '--palette-gap': `${ROUNDED_PALETTE_GAP}px`,
+} as CSSProperties
 
 export function Palette({
   swatches,
@@ -162,11 +165,11 @@ export function Palette({
       if (stacked) {
         let y: number
         if (gap === 0) {
-          y = rects[0].top + (roundedSwatches ? -PALETTE_GAP / 2 : 2)
+          y = rects[0].top + (roundedSwatches ? -ROUNDED_PALETTE_GAP / 2 : 2)
         } else if (gap === rects.length) {
           y =
             rects[rects.length - 1].bottom +
-            (roundedSwatches ? PALETTE_GAP / 2 : -2)
+            (roundedSwatches ? ROUNDED_PALETTE_GAP / 2 : -2)
         } else {
           y = (rects[gap - 1].bottom + rects[gap].top) / 2
         }
@@ -181,11 +184,11 @@ export function Palette({
       } else {
         let x: number
         if (gap === 0) {
-          x = rects[0].left + (roundedSwatches ? -PALETTE_GAP / 2 : 2)
+          x = rects[0].left + (roundedSwatches ? -ROUNDED_PALETTE_GAP / 2 : 2)
         } else if (gap === rects.length) {
           x =
             rects[rects.length - 1].right +
-            (roundedSwatches ? PALETTE_GAP / 2 : -2)
+            (roundedSwatches ? ROUNDED_PALETTE_GAP / 2 : -2)
         } else {
           x = (rects[gap - 1].right + rects[gap].left) / 2
         }
@@ -254,6 +257,7 @@ export function Palette({
     <main
       ref={paletteRef}
       className={`palette ${stacked ? 'palette--stacked' : 'palette--columns'}${roundedSwatches ? '' : ' palette--bars'}`}
+      style={PALETTE_STYLE}
       aria-label="Color palette"
       onPointerDown={handlePointerDown}
       onDragStart={(event) => event.preventDefault()}
