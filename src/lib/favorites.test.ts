@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { FAVORITES_LIMIT, FAVORITES_STORAGE_KEY, LEGACY_FAVORITES_STORAGE_KEY } from '../config'
+import { FAVORITES_LIMIT, FAVORITES_STORAGE_KEY } from '../config'
 import {
   deleteFavoriteEntry,
   favoriteMatchesPalette,
@@ -370,22 +370,12 @@ describe('favorites import/export and persistence', () => {
     expect(() => saveStoredFavorites([], null)).not.toThrow()
   })
 
-  it('migrates legacy pre-rename favorites storage to the new key', () => {
+  it('ignores pre-rename hueshift favorites keys', () => {
     const entries = [makeFavorite(2, { id: 'b' }), makeFavorite(1, { id: 'a' })]
     const storage = memoryStorage({
-      [LEGACY_FAVORITES_STORAGE_KEY]: JSON.stringify({ version: 1, entries }),
+      'hueshift.favorites.v1': JSON.stringify({ version: 1, entries }),
     })
-    expect(readStoredFavorites(storage)).toEqual(entries)
-    expect(JSON.parse(storage.data[FAVORITES_STORAGE_KEY])).toEqual({
-      version: 1,
-      entries,
-    })
-
-    const newer = [makeFavorite(3, { id: 'c', name: 'Newer' })]
-    const both = memoryStorage({
-      [LEGACY_FAVORITES_STORAGE_KEY]: JSON.stringify({ version: 1, entries }),
-      [FAVORITES_STORAGE_KEY]: JSON.stringify({ version: 1, entries: newer }),
-    })
-    expect(readStoredFavorites(both)).toEqual(newer)
+    expect(readStoredFavorites(storage)).toEqual([])
+    expect(JSON.parse(storage.data[FAVORITES_STORAGE_KEY] ?? 'null')).toBeNull()
   })
 })

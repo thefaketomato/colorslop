@@ -1,7 +1,5 @@
 import {
   FAVORITES_LIMIT,
-  FAVORITES_STORAGE_KEY,
-  LEGACY_FAVORITES_STORAGE_KEY,
   PALETTE_LIMITS,
 } from '../config'
 import { normalizeHex } from './color'
@@ -12,7 +10,13 @@ import {
   type MoodMode,
   type PaletteSettings,
 } from './harmonies'
-import type { StorageLike } from './storage'
+import {
+  defaultStorage,
+  readVersionedStore,
+  writeVersionedStore,
+  type StorageLike,
+  type VersionedStore,
+} from './persistence'
 
 export interface FavoritePalette {
   /** Stable entry id used for React keys, rename/delete/restore actions. */
@@ -356,43 +360,23 @@ export function parseFavoritesJson(raw: string): ParseFavoritesResult {
   return { ok: true, entries: validateFavoritesSnapshot(parsed) }
 }
 
-function defaultStorage(): StorageLike | null {
-  try {
-    return typeof window !== 'undefined' ? window.localStorage : null
-  } catch {
-    return null
-  }
+const favoritesStore: VersionedStore<FavoritePalette[]> = {
+  name: 'favorites',
+  currentVersion: 1,
+  validate: (fields) => validateFavoritesSnapshot({ version: 1, ...fields }),
+  serialize: (entries) => ({ entries: entries.slice(0, FAVORITES_LIMIT) }),
+  defaultValue: () => [],
 }
 
 export function readStoredFavorites(
   storage: StorageLike | null = defaultStorage(),
 ): FavoritePalette[] {
-  if (!storage) return []
-  try {
-    const raw = storage.getItem(FAVORITES_STORAGE_KEY)
-    if (raw) return validateFavoritesSnapshot(JSON.parse(raw))
-    const legacyRaw = storage.getItem(LEGACY_FAVORITES_STORAGE_KEY)
-    if (!legacyRaw) return []
-    const entries = validateFavoritesSnapshot(JSON.parse(legacyRaw))
-    if (entries.length > 0) saveStoredFavorites(entries, storage)
-    return entries
-  } catch {
-    return []
-  }
+  return readVersionedStore(favoritesStore, storage)
 }
 
 export function saveStoredFavorites(
   entries: readonly FavoritePalette[],
   storage: StorageLike | null = defaultStorage(),
 ): void {
-  if (!storage) return
-  const snapshot: FavoritePaletteSnapshot = {
-    version: 1,
-    entries: entries.slice(0, FAVORITES_LIMIT),
-  }
-  try {
-    storage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(snapshot))
-  } catch {
-    // Quota or storage access failures are silently ignored.
-  }
+  writeVersionedStore(favoritesStore, entries.slice(), storage)
 }

@@ -46,7 +46,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [B-05](#b-05--stacked-swatch-move-buttons-point-up-and-down) | Bug | P2 | Done | Stacked swatch move buttons point up and down |
 | [B-06](#b-06--slightly-tighten-rounded-swatch-spacing) | Bug | P2 | Done | Slightly tighten rounded swatch spacing |
 | [Q-01](#q-01--browser-based-layout-and-interaction-smoke-suite) | Quality | P2 | Planned | Browser-based layout and interaction smoke suite |
-| [Q-02](#q-02--centralized-versioned-storage-migrations) | Quality | P2 | Planned | Centralized versioned storage migrations |
+| [Q-02](#q-02--centralized-versioned-storage-migrations) | Quality | P2 | Done | Centralized versioned storage migrations |
 | [F-14](#f-14--pick-a-new-name-for-the-app) | Feature | P3 | Done | Pick a new name for the app |
 | [F-15](#f-15--unified-swatch-color-editor-ramp--picker) | Feature | P2 | Done | Unified swatch color editor (ramp + picker) |
 | [F-16](#f-16--coolors-style-image-picker-variants-and-color-locations) | Feature | P3 | Exploring | Coolors-style image picker variants and color locations |
@@ -269,7 +269,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 **Delivered**
 - Renamed the app from Hueshift to **Colorslop** across the visible brand, page `<title>`/meta description, package and lockfile names, README/AGENTS/BACKLOG documentation, insights Markdown report heading, favorites export filename (`colorslop-favorites.json`), and matching tests.
 - Local storage keys now use `colorslop.palette.v1`, `colorslop.history.v1`, `colorslop.favorites.v1`, and `colorslop.preferences.v1`.
-- Added backward-compatible migration: reads fall back to the pre-rename `hueshift.*` keys only when the new key is absent, validate the legacy data, and copy it to the new key; new keys always take precedence. Covered by storage/history/favorites tests.
+- Pre-rename storage keys were briefly given fallback reads during F-14; Q-02 later removed `hueshift.*` compatibility entirely because the app was never deployed under that name. Storage now uses the centralized versioned engine in `src/lib/persistence.ts` and ignores `hueshift.*` keys.
 - Internal `hueShift` identifiers in image tonal synthesis are color-theory terminology, not app-name references, and remain unchanged.
 
 ### F-15 · Unified swatch color editor (ramp + picker)
@@ -390,10 +390,13 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### Q-02 · Centralized versioned storage migrations
 
-**Priority:** P2 · **Status:** Planned
+**Priority:** P2 · **Status:** Done (2026-12-23)
 
-- New persisted features beyond the existing `colorslop.palette.v1`, `colorslop.history.v1`, and `colorslop.favorites.v1` keys should introduce a centralized storage module with schema versions and migration functions before adding those keys.
-- Keep backward compatibility with existing v1 snapshots (missing `harmony`/`mood` default to Auto) and cover migrations with tests, including corrupted JSON and quota failures.
+**Delivered**
+- **Central engine (`src/lib/persistence.ts`):** `VersionedStore<T>` descriptors define `name`, `currentVersion`, optional `migrations` (`n → n+1` fields), `validate(fields)`, `serialize(value)`, and `defaultValue`. Public `storageKey`, `readVersionedStore`, `writeVersionedStore`, `defaultStorage`, and `StorageLike` centralize all browser persistence. Keys are `colorslop.<name>.v<version>` and envelopes carry `{ version, ...fields }` (version always enforced by the engine). Reads check from the current version key down to v1, verify the envelope version, run migrations sequentially, validate/normalize, write the migrated snapshot to the current-version key on a best-effort basis, and retain older keys untouched. Missing/throwing/invalid migrations, corrupt JSON, mismatched versions, invalid fields, and quota/security errors return the store default without throwing. Serialization errors and quota failures on save are swallowed. The palette store sets `allowMissingVersion` so v1 payloads saved before envelope versions remain readable.
+- **All existing stores routed through it:** palette (`storage.ts`, now writes `{version:1, colors, locked, harmony, mood, anchorIndex}` while reading unversioned v1 snapshots), history (`paletteHistory.ts`), favorites (`favorites.ts`), and preferences (`preferences.ts`) each declare descriptors and use `readVersionedStore`/`writeVersionedStore`; domain validators/serializers for export JSON remain separate. Existing v1 compatibility kept: missing palette harmony/mood/anchor normalizes to Auto/Auto/Automatic; older v1 preferences without display toggles default both on; history/favorites skip malformed entries and cap as before.
+- **Pre-rename cleanup:** because Colorslop was never deployed as Hueshift, legacy `hueshift.palette.v1` / `hueshift.history.v1` / `hueshift.favorites.v1` fallback keys and config constants were removed; those keys are intentionally ignored and tests assert no read/write occurs. README/AGENTS/F-14 notes updated.
+- **Tests/docs:** new `persistence.test.ts` covers envelopes/keys, unversioned v1 and version mismatches, sequential v1→v2→v3 migration with highest-present-key selection and custom fields, write-back + retained old keys, second-read cache use without rerunning migrations, missing/throwing/invalid migrations, corrupt current key not falling back to stale older data, write-back quota failure still returning migrated data, serialization errors, and read/write exceptions. Store-specific tests updated for palette envelope version and ignored `hueshift.*` keys. AGENTS documents the rule that all new persisted features/schema bumps use `persistence.ts` with descriptors, migrations, and tests.
 
 
 ### Q-03 · Publish the project on GitHub

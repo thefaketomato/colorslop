@@ -1,7 +1,16 @@
-import { LEGACY_PALETTE_STORAGE_KEY, PALETTE_LIMITS, STORAGE_KEY } from '../config'
+import { PALETTE_LIMITS } from '../config'
 import { isValidAnchorIndex } from './anchor'
 import { normalizeHex } from './color'
 import { isHarmonyMode, isMoodMode, type HarmonyMode, type MoodMode } from './harmonies'
+import {
+  defaultStorage,
+  readVersionedStore,
+  writeVersionedStore,
+  type StorageLike,
+  type VersionedStore,
+} from './persistence'
+
+export type { StorageLike } from './persistence'
 
 export interface PaletteSnapshot {
   colors: string[]
@@ -12,23 +21,10 @@ export interface PaletteSnapshot {
   anchorIndex: number | null
 }
 
-export interface StorageLike {
-  getItem(key: string): string | null
-  setItem(key: string, value: string): void
-}
-
-function defaultStorage(): StorageLike | null {
-  try {
-    return typeof window !== 'undefined' ? window.localStorage : null
-  } catch {
-    return null
-  }
-}
-
 /**
  * Validates unknown parsed JSON and returns a clean snapshot (or null).
- * Older snapshots without harmony/mood load as `auto` for both, and missing
- * or out-of-range anchors load as Automatic.
+ * Older v1 snapshots without harmony/mood load as `auto` for both, and
+ * missing or out-of-range anchors load as Automatic.
  */
 export function validateSnapshot(value: unknown): PaletteSnapshot | null {
   if (typeof value !== 'object' || value === null) return null
@@ -66,41 +62,35 @@ export function validateSnapshot(value: unknown): PaletteSnapshot | null {
   }
 }
 
-export function readStoredPalette(storage: StorageLike | null = defaultStorage()): PaletteSnapshot | null {
-  if (!storage) return null
-  try {
-    const raw = storage.getItem(STORAGE_KEY)
-    if (raw) return validateSnapshot(JSON.parse(raw))
-    const legacyRaw = storage.getItem(LEGACY_PALETTE_STORAGE_KEY)
-    if (!legacyRaw) return null
-    const snapshot = validateSnapshot(JSON.parse(legacyRaw))
-    if (snapshot) saveStoredPalette(snapshot, storage)
-    return snapshot
-  } catch {
-    return null
-  }
+const paletteStore: VersionedStore<PaletteSnapshot | null> = {
+  name: 'palette',
+  currentVersion: 1,
+  allowMissingVersion: true,
+  validate: (fields) => validateSnapshot(fields),
+  serialize: (snapshot) => {
+    if (!snapshot) return {}
+    return {
+      colors: snapshot.colors,
+      locked: snapshot.locked,
+      harmony: snapshot.harmony,
+      mood: snapshot.mood,
+      anchorIndex: isValidAnchorIndex(snapshot.anchorIndex, snapshot.colors.length)
+        ? snapshot.anchorIndex
+        : null,
+    }
+  },
+  defaultValue: () => null,
+}
+
+export function readStoredPalette(
+  storage: StorageLike | null = defaultStorage(),
+): PaletteSnapshot | null {
+  return readVersionedStore(paletteStore, storage)
 }
 
 export function saveStoredPalette(
   snapshot: PaletteSnapshot,
   storage: StorageLike | null = defaultStorage(),
 ): void {
-  if (!storage) return
-  try {
-    const anchorIndex = isValidAnchorIndex(snapshot.anchorIndex, snapshot.colors.length)
-      ? snapshot.anchorIndex
-      : null
-    storage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        colors: snapshot.colors,
-        locked: snapshot.locked,
-        harmony: snapshot.harmony,
-        mood: snapshot.mood,
-        anchorIndex,
-      }),
-    )
-  } catch {
-    // Storage may be unavailable (private mode, quota); persistence is optional.
-  }
+  writeVersionedStore(paletteStore, snapshot, storage)
 }

@@ -1,6 +1,12 @@
-import { PALETTE_LIMITS, PREFERENCES_STORAGE_KEY } from '../config'
+import { PALETTE_LIMITS } from '../config'
 import { isHarmonyMode, isMoodMode, type HarmonyMode, type MoodMode } from './harmonies'
-import type { StorageLike } from './storage'
+import {
+  defaultStorage,
+  readVersionedStore,
+  writeVersionedStore,
+  type StorageLike,
+  type VersionedStore,
+} from './persistence'
 
 export interface GenerationPreferences {
   /** Starting palette size for fresh palettes (2–16). */
@@ -104,39 +110,29 @@ export function validatePreferencesSnapshot(value: unknown): Preferences {
   }
 }
 
-function defaultStorage(): StorageLike | null {
-  try {
-    return typeof window !== 'undefined' ? window.localStorage : null
-  } catch {
-    return null
-  }
+const preferencesStore: VersionedStore<Preferences> = {
+  name: 'preferences',
+  currentVersion: 1,
+  validate: (fields) => {
+    const preferences = fields.preferences
+    if (typeof preferences !== 'object' || preferences === null || Array.isArray(preferences)) {
+      return null
+    }
+    return normalizePreferences(preferences as Partial<Preferences>)
+  },
+  serialize: (preferences) => ({ preferences: normalizePreferences(preferences) }),
+  defaultValue: () => ({ ...DEFAULT_PREFERENCES }),
 }
 
 export function readStoredPreferences(
   storage: StorageLike | null = defaultStorage(),
 ): Preferences {
-  if (!storage) return { ...DEFAULT_PREFERENCES }
-  try {
-    const raw = storage.getItem(PREFERENCES_STORAGE_KEY)
-    if (!raw) return { ...DEFAULT_PREFERENCES }
-    return validatePreferencesSnapshot(JSON.parse(raw))
-  } catch {
-    return { ...DEFAULT_PREFERENCES }
-  }
+  return readVersionedStore(preferencesStore, storage)
 }
 
 export function saveStoredPreferences(
   preferences: Preferences,
   storage: StorageLike | null = defaultStorage(),
 ): void {
-  if (!storage) return
-  const snapshot: PreferencesSnapshot = {
-    version: 1,
-    preferences: normalizePreferences(preferences),
-  }
-  try {
-    storage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(snapshot))
-  } catch {
-    // Quota or storage access failures are silently ignored.
-  }
+  writeVersionedStore(preferencesStore, preferences, storage)
 }

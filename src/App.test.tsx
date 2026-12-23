@@ -91,6 +91,7 @@ describe('loading and sharing', () => {
 
     const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}')
     expect(stored).toEqual({
+      version: 1,
       colors: ['#FF0000', '#00FF00', '#0000FF'],
       locked: [false, false, false],
       harmony: 'auto',

@@ -1,6 +1,4 @@
 import {
-  HISTORY_STORAGE_KEY,
-  LEGACY_HISTORY_STORAGE_KEY,
   PALETTE_HISTORY_LIMIT,
   PALETTE_LIMITS,
 } from '../config'
@@ -12,7 +10,13 @@ import {
   type MoodMode,
   type PaletteSettings,
 } from './harmonies'
-import type { StorageLike } from './storage'
+import {
+  defaultStorage,
+  readVersionedStore,
+  writeVersionedStore,
+  type StorageLike,
+  type VersionedStore,
+} from './persistence'
 
 export interface PaletteHistoryRecord {
   /** Stable entry id used for React keys and delete/select actions. */
@@ -315,43 +319,23 @@ export function mergeHistoryEntries(
     .slice(0, PALETTE_HISTORY_LIMIT)
 }
 
-function defaultStorage(): StorageLike | null {
-  try {
-    return typeof window !== 'undefined' ? window.localStorage : null
-  } catch {
-    return null
-  }
+const historyStore: VersionedStore<PaletteHistoryRecord[]> = {
+  name: 'history',
+  currentVersion: 1,
+  validate: (fields) => validateHistorySnapshot({ version: 1, ...fields }),
+  serialize: (entries) => ({ entries: entries.slice(0, PALETTE_HISTORY_LIMIT) }),
+  defaultValue: () => [],
 }
 
 export function readStoredHistory(
   storage: StorageLike | null = defaultStorage(),
 ): PaletteHistoryRecord[] {
-  if (!storage) return []
-  try {
-    const raw = storage.getItem(HISTORY_STORAGE_KEY)
-    if (raw) return validateHistorySnapshot(JSON.parse(raw))
-    const legacyRaw = storage.getItem(LEGACY_HISTORY_STORAGE_KEY)
-    if (!legacyRaw) return []
-    const entries = validateHistorySnapshot(JSON.parse(legacyRaw))
-    if (entries.length > 0) saveStoredHistory(entries, storage)
-    return entries
-  } catch {
-    return []
-  }
+  return readVersionedStore(historyStore, storage)
 }
 
 export function saveStoredHistory(
   entries: readonly PaletteHistoryRecord[],
   storage: StorageLike | null = defaultStorage(),
 ): void {
-  if (!storage) return
-  const snapshot: PaletteHistorySnapshot = {
-    version: 1,
-    entries: entries.slice(0, PALETTE_HISTORY_LIMIT),
-  }
-  try {
-    storage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(snapshot))
-  } catch {
-    // Quota or storage access failures are silently ignored.
-  }
+  writeVersionedStore(historyStore, entries.slice(), storage)
 }

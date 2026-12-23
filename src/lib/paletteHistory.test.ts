@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { HISTORY_STORAGE_KEY, LEGACY_HISTORY_STORAGE_KEY, PALETTE_HISTORY_LIMIT } from '../config'
+import { HISTORY_STORAGE_KEY, PALETTE_HISTORY_LIMIT } from '../config'
 import {
   clearHistoryEntries,
   deleteHistoryEntry,
@@ -214,26 +214,16 @@ describe('history persistence', () => {
     expect(validateHistorySnapshot({ version: 1 })).toEqual([])
   })
 
-  it('migrates legacy pre-rename history storage to the new key', () => {
+  it('ignores pre-rename hueshift history keys', () => {
     const entries = [
       makeEntry(2, { createdAt: 2_000, harmony: 'triadic', mood: 'vivid' }),
       makeEntry(1, { createdAt: 1_000 }),
     ]
     const storage = memoryStorage({
-      [LEGACY_HISTORY_STORAGE_KEY]: JSON.stringify({ version: 1, entries }),
+      'hueshift.history.v1': JSON.stringify({ version: 1, entries }),
     })
-    expect(readStoredHistory(storage)).toEqual(entries)
-    expect(JSON.parse(storage.data[HISTORY_STORAGE_KEY])).toEqual({
-      version: 1,
-      entries,
-    })
-
-    const newer = [makeEntry(3, { createdAt: 3_000, mood: 'soft' })]
-    const both = memoryStorage({
-      [LEGACY_HISTORY_STORAGE_KEY]: JSON.stringify({ version: 1, entries }),
-      [HISTORY_STORAGE_KEY]: JSON.stringify({ version: 1, entries: newer }),
-    })
-    expect(readStoredHistory(both)).toEqual(newer)
+    expect(readStoredHistory(storage)).toEqual([])
+    expect(JSON.parse(storage.data[HISTORY_STORAGE_KEY] ?? 'null')).toBeNull()
   })
 
   it('drops invalid entries, normalizes colors, dedupes ids, and caps at 100', () => {

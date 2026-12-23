@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LEGACY_PALETTE_STORAGE_KEY, STORAGE_KEY } from '../config'
+import { STORAGE_KEY } from '../config'
 import { readStoredPalette, saveStoredPalette, validateSnapshot } from './storage'
 import type { StorageLike } from './storage'
 
@@ -141,7 +141,7 @@ describe('storage helpers', () => {
     const storage = memoryStorage()
     const snapshot = { ...SNAPSHOT, anchorIndex: 1 }
     saveStoredPalette(snapshot, storage)
-    expect(JSON.parse(storage.data[STORAGE_KEY])).toEqual(snapshot)
+    expect(JSON.parse(storage.data[STORAGE_KEY])).toEqual({ version: 1, ...snapshot })
     expect(readStoredPalette(storage)).toEqual(snapshot)
   })
 
@@ -169,25 +169,16 @@ describe('storage helpers', () => {
     expect(readStoredPalette(storage)).toBeNull()
   })
 
-  it('migrates legacy pre-rename palette storage to the new key', () => {
-    const storage = memoryStorage({
-      [LEGACY_PALETTE_STORAGE_KEY]: JSON.stringify(SNAPSHOT),
+  it('ignores pre-rename hueshift keys and mismatched envelope versions', () => {
+    const legacyOnly = memoryStorage({
+      'hueshift.palette.v1': JSON.stringify(SNAPSHOT),
     })
-    expect(readStoredPalette(storage)).toEqual(SNAPSHOT)
-    expect(JSON.parse(storage.data[STORAGE_KEY])).toEqual(SNAPSHOT)
+    expect(readStoredPalette(legacyOnly)).toBeNull()
 
-    const both = memoryStorage({
-      [LEGACY_PALETTE_STORAGE_KEY]: JSON.stringify(SNAPSHOT),
-      [STORAGE_KEY]: JSON.stringify({
-        ...SNAPSHOT,
-        colors: ['#0000FF', '#FFFF00'],
-        locked: [false, false],
-      }),
+    const wrongVersion = memoryStorage({
+      [STORAGE_KEY]: JSON.stringify({ version: 2, ...SNAPSHOT }),
     })
-    expect(readStoredPalette(both)).toMatchObject({
-      colors: ['#0000FF', '#FFFF00'],
-      locked: [false, false],
-    })
+    expect(readStoredPalette(wrongVersion)).toBeNull()
   })
 
   it('swallows storage exceptions', () => {
