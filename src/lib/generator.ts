@@ -1,4 +1,9 @@
 import {
+  ACHROMATIC_CHROMA,
+  isValidAnchorIndex,
+  resolveHarmonyAnchor,
+} from './anchor'
+import {
   AUTO_HARMONY_WEIGHTS,
   AUTO_MOOD_WEIGHTS,
   CONCRETE_HARMONIES,
@@ -31,10 +36,14 @@ export interface PaletteColorInput {
   locked: boolean
 }
 
+export { ACHROMATIC_CHROMA } from './anchor'
+
 export interface GeneratePaletteOptions {
   swatches: readonly PaletteColorInput[]
   harmony: HarmonyMode
   mood: MoodMode
+  /** Explicit row index whose locked chromatic hue anchors the harmony. */
+  anchorIndex?: number | null
   random?: RandomSource
 }
 
@@ -51,6 +60,8 @@ export interface GenerateAdditionalColorOptions {
   colors: readonly string[]
   harmony: HarmonyMode
   mood: MoodMode
+  /** Explicit hue-reference row index; other rows remain valid hue anchors. */
+  anchorIndex?: number | null
   random?: RandomSource
 }
 
@@ -73,8 +84,6 @@ interface Candidate {
   distance: number
 }
 
-/** Below this chroma a color is treated as achromatic and does not anchor hue. */
-export const ACHROMATIC_CHROMA = 0.02
 const MAX_SPACING_ATTEMPTS = 40
 const FALLBACK_ATTEMPTS = 160
 const FAMILY_MATCH_TOLERANCE = 30
@@ -400,12 +409,14 @@ export function generatePalette({
   swatches,
   harmony,
   mood,
+  anchorIndex = null,
   random = Math.random,
 }: GeneratePaletteOptions): PaletteGenerationResult {
   const entries = parseSwatches(swatches)
   const totalCount = entries.length
   const lockedChromatic = entries.filter((entry) => entry.locked && entry.chromatic)
-  const anchorHue = lockedChromatic[0]?.oklch.h ?? random() * 360
+  const anchor = resolveHarmonyAnchor(swatches, anchorIndex)
+  const anchorHue = anchor.hue ?? random() * 360
 
   const concreteHarmony = resolveHarmony(
     harmony,
@@ -518,6 +529,7 @@ export function generateAdditionalColor({
   colors,
   harmony,
   mood,
+  anchorIndex = null,
   random = Math.random,
 }: GenerateAdditionalColorOptions): AdditionalColorResult {
   const existing = colors.map((hex) => {
@@ -526,7 +538,11 @@ export function generateAdditionalColor({
   })
   const chromatic = existing.filter((entry) => entry.chromatic)
   const totalCount = existing.length + 1
-  const anchorHue = chromatic[0]?.oklch.h ?? random() * 360
+  const explicitAnchor =
+    isValidAnchorIndex(anchorIndex, existing.length) && existing[anchorIndex]?.chromatic
+      ? existing[anchorIndex]
+      : null
+  const anchorHue = explicitAnchor?.oklch.h ?? chromatic[0]?.oklch.h ?? random() * 360
 
   const concreteHarmony = resolveHarmony(
     harmony,

@@ -19,6 +19,7 @@ const SNAPSHOT = {
   locked: [true, false],
   harmony: 'triadic' as const,
   mood: 'vivid' as const,
+  anchorIndex: null,
 }
 
 describe('validateSnapshot', () => {
@@ -41,7 +42,30 @@ describe('validateSnapshot', () => {
       locked: [true, false],
       harmony: 'auto',
       mood: 'auto',
+      anchorIndex: null,
     })
+  })
+
+  it('keeps a valid explicit anchor and normalizes invalid anchors to Automatic', () => {
+    expect(
+      validateSnapshot({
+        colors: ['#FF0000', '#00FF00', '#0000FF'],
+        locked: [true, true, false],
+        harmony: 'triadic',
+        mood: 'balanced',
+        anchorIndex: 1,
+      })?.anchorIndex,
+    ).toBe(1)
+
+    for (const anchorIndex of [-1, 3, 1.5, '1', null, undefined]) {
+      expect(
+        validateSnapshot({
+          colors: ['#FF0000', '#00FF00'],
+          locked: [true, false],
+          anchorIndex,
+        })?.anchorIndex,
+      ).toBeNull()
+    }
   })
 
   it('falls back to Auto for unknown settings values', () => {
@@ -57,6 +81,7 @@ describe('validateSnapshot', () => {
       locked: [false, false],
       harmony: 'auto',
       mood: 'auto',
+      anchorIndex: null,
     })
   })
 
@@ -83,12 +108,14 @@ describe('validateSnapshot', () => {
       locked: [false, false],
       harmony: 'auto',
       mood: 'auto',
+      anchorIndex: null,
     })
     expect(validateSnapshot({ colors: ['#FF0000', '#00FF00'], locked: [true] })).toEqual({
       colors: ['#FF0000', '#00FF00'],
       locked: [false, false],
       harmony: 'auto',
       mood: 'auto',
+      anchorIndex: null,
     })
   })
 
@@ -110,11 +137,18 @@ describe('storage helpers', () => {
     expect(readStoredPalette(null)).toBeNull()
   })
 
-  it('saves and reads a palette with settings round-trip', () => {
+  it('saves and reads a palette with settings and an explicit anchor round-trip', () => {
     const storage = memoryStorage()
-    saveStoredPalette(SNAPSHOT, storage)
-    expect(JSON.parse(storage.data[STORAGE_KEY])).toEqual(SNAPSHOT)
-    expect(readStoredPalette(storage)).toEqual(SNAPSHOT)
+    const snapshot = { ...SNAPSHOT, anchorIndex: 1 }
+    saveStoredPalette(snapshot, storage)
+    expect(JSON.parse(storage.data[STORAGE_KEY])).toEqual(snapshot)
+    expect(readStoredPalette(storage)).toEqual(snapshot)
+  })
+
+  it('normalizes an out-of-range anchor when saving', () => {
+    const storage = memoryStorage()
+    saveStoredPalette({ ...SNAPSHOT, anchorIndex: 9 }, storage)
+    expect(JSON.parse(storage.data[STORAGE_KEY]).anchorIndex).toBeNull()
   })
 
   it('reads legacy stored JSON without settings', () => {
@@ -126,6 +160,7 @@ describe('storage helpers', () => {
       locked: [true, false],
       harmony: 'auto',
       mood: 'auto',
+      anchorIndex: null,
     })
   })
 

@@ -251,7 +251,7 @@ describe('palette adjustments sidebar', () => {
     ]
     expect(getHexes()).toEqual(expected)
     expect(
-      screen.getByRole('group', { name: `Color 2 of 4: #00FF00, locked` }),
+      screen.getByRole('group', { name: `Color 2 of 4: #00FF00, locked, harmony anchor` }),
     ).toBeInTheDocument()
 
     await user.click(within(panel).getByRole('button', { name: 'Apply' }))

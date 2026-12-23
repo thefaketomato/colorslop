@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { ANCHOR_PARAM } from '../config'
 import { DEFAULT_SETTINGS, HARMONY_MODES, MOOD_MODES } from './harmonies'
 import {
   buildPaletteUrl,
+  parseAnchorParam,
   parsePaletteParams,
   parseSettingsParams,
   serializePalette,
@@ -78,12 +80,31 @@ describe('parseSettingsParams', () => {
   })
 })
 
+describe('parseAnchorParam', () => {
+  it('parses a valid 1-based anchor position into a 0-based row index', () => {
+    expect(parseAnchorParam('?anchor=1', 3)).toBe(0)
+    expect(parseAnchorParam('?palette=FF0000-00FF00-0000FF&anchor=3', 3)).toBe(2)
+  })
+
+  it('falls back to Automatic for missing, malformed, or out-of-range anchors', () => {
+    expect(parseAnchorParam('', 3)).toBeNull()
+    expect(parseAnchorParam('?anchor=0', 3)).toBeNull()
+    expect(parseAnchorParam('?anchor=4', 3)).toBeNull()
+    expect(parseAnchorParam('?anchor=3', 2)).toBeNull()
+    expect(parseAnchorParam('?anchor=-1', 3)).toBeNull()
+    expect(parseAnchorParam('?anchor=1.5', 3)).toBeNull()
+    expect(parseAnchorParam('?anchor=02', 3)).toBeNull()
+    expect(parseAnchorParam('?anchor=two', 3)).toBeNull()
+  })
+})
+
 describe('buildPaletteUrl', () => {
   it('sets the palette and omits Auto settings by default', () => {
     const parsed = new URL(buildPaletteUrl('https://example.com/', ['#FF5733', '#33FF57']))
     expect(parsed.searchParams.get('palette')).toBe('FF5733-33FF57')
     expect(parsed.searchParams.has('harmony')).toBe(false)
     expect(parsed.searchParams.has('mood')).toBe(false)
+    expect(parsed.searchParams.has('anchor')).toBe(false)
   })
 
   it('includes non-Auto harmony and mood', () => {
@@ -125,6 +146,28 @@ describe('buildPaletteUrl', () => {
     const url = buildPaletteUrl('https://example.com/?palette=000000-111111', SIX)
     expect(new URL(url).searchParams.getAll('palette')).toEqual([SIX.map((hex) => hex.slice(1)).join('-')])
   })
+
+  it('includes a valid explicit anchor as a 1-based position and removes stale values', () => {
+    const included = new URL(
+      buildPaletteUrl('https://example.com/', SIX.slice(0, 3), DEFAULT_SETTINGS, 2),
+    )
+    expect(included.searchParams.get('anchor')).toBe('3')
+
+    const removed = new URL(
+      buildPaletteUrl(
+        'https://example.com/?palette=000000-111111&anchor=2',
+        SIX.slice(0, 3),
+        DEFAULT_SETTINGS,
+        null,
+      ),
+    )
+    expect(removed.searchParams.has('anchor')).toBe(false)
+
+    const outOfRange = new URL(
+      buildPaletteUrl('https://example.com/?anchor=2', SIX.slice(0, 3), DEFAULT_SETTINGS, 5),
+    )
+    expect(outOfRange.searchParams.has('anchor')).toBe(false)
+  })
 })
 
 describe('syncPaletteToUrl', () => {
@@ -136,12 +179,27 @@ describe('syncPaletteToUrl', () => {
       },
     }
     const location = { href: 'https://example.com/?ref=1' }
-    syncPaletteToUrl(['#FF0000', '#00FF00'], { harmony: 'triadic', mood: 'vivid' }, location, history)
+    syncPaletteToUrl(['#FF0000', '#00FF00'], { harmony: 'triadic', mood: 'vivid' }, 0, location, history)
     const parsed = new URL(location.href)
     expect(parsed.searchParams.get('ref')).toBe('1')
     expect(parsed.searchParams.get('palette')).toBe('FF0000-00FF00')
     expect(parsed.searchParams.get('harmony')).toBe('triadic')
     expect(parsed.searchParams.get('mood')).toBe('vivid')
+    expect(parsed.searchParams.get('anchor')).toBe('1')
+  })
+
+  it('omits the anchor param for Automatic', () => {
+    const history = {
+      state: null as unknown,
+      replaceState: (_state: unknown, _unused: string, url: string) => {
+        location.href = url
+      },
+    }
+    const location = { href: 'https://example.com/?anchor=2' }
+    syncPaletteToUrl(['#FF0000', '#00FF00'], DEFAULT_SETTINGS, null, location, history)
+    const parsed = new URL(location.href)
+    expect(parsed.searchParams.get('palette')).toBe('FF0000-00FF00')
+    expect(parsed.searchParams.has(ANCHOR_PARAM)).toBe(false)
   })
 
   it('swallows URL errors', () => {
@@ -152,7 +210,7 @@ describe('syncPaletteToUrl', () => {
       },
     }
     expect(() =>
-      syncPaletteToUrl(['#FF0000', '#00FF00'], DEFAULT_SETTINGS, { href: 'not a url' }, history),
+      syncPaletteToUrl(['#FF0000', '#00FF00'], DEFAULT_SETTINGS, null, { href: 'not a url' }, history),
     ).not.toThrow()
   })
 })

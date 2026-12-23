@@ -5,6 +5,7 @@ import {
   arrangeExtraction,
   createInitialState,
   createInitialSwatches,
+  moveAnchorIndex,
   newSwatch,
   paletteReducer,
   settingsEqual,
@@ -12,7 +13,15 @@ import {
 import type { PaletteState, Swatch } from './paletteState'
 
 function stateFrom(swatches: Swatch[], settings: PaletteSettings = { ...DEFAULT_SETTINGS }): PaletteState {
-  return { swatches, settings, history: [], future: [] }
+  return { swatches, settings, anchorIndex: null, history: [], future: [] }
+}
+
+function anchoredState(
+  swatches: Swatch[],
+  anchorIndex: number | null,
+  settings: PaletteSettings = { ...DEFAULT_SETTINGS },
+): PaletteState {
+  return { ...stateFrom(swatches, settings), anchorIndex }
 }
 
 function fixedSwatches(hexes: string[], locked: boolean[] = []): Swatch[] {
@@ -30,6 +39,7 @@ describe('createInitialSwatches', () => {
       locked: [true, true],
       harmony: 'triadic' as const,
       mood: 'vivid' as const,
+      anchorIndex: null,
     }
     const swatches = createInitialSwatches({ urlColors: ['#FF0000', '#00FF00', '#0000FF'], saved })
     expect(swatches.map((swatch) => swatch.hex)).toEqual(['#FF0000', '#00FF00', '#0000FF'])
@@ -42,6 +52,7 @@ describe('createInitialSwatches', () => {
       locked: [true, false],
       harmony: 'auto' as const,
       mood: 'auto' as const,
+      anchorIndex: null,
     }
     const swatches = createInitialSwatches({ urlColors: ['#FF0000', '#00FF00'], saved })
     expect(swatches.map((swatch) => swatch.locked)).toEqual([true, false])
@@ -53,6 +64,7 @@ describe('createInitialSwatches', () => {
       locked: [false, true],
       harmony: 'auto' as const,
       mood: 'auto' as const,
+      anchorIndex: null,
     }
     const swatches = createInitialSwatches({ urlColors: null, saved })
     expect(swatches.map((swatch) => swatch.hex)).toEqual(['#ABCDEF', '#123456'])
@@ -76,6 +88,7 @@ describe('createInitialState settings precedence', () => {
     locked: [false, true],
     harmony: 'monochromatic' as const,
     mood: 'moody' as const,
+    anchorIndex: null,
   }
 
   it('uses URL settings when a URL palette is present', () => {
@@ -151,6 +164,55 @@ describe('createInitialState settings precedence', () => {
     const savedState = createInitialState({ urlColors: null, saved, preferences })
     expect(savedState.settings).toEqual({ harmony: 'monochromatic', mood: 'moody' })
     expect(savedState.swatches).toHaveLength(saved.colors.length)
+  })
+
+  it('uses a valid URL anchor over a saved one and ignores invalid anchors', () => {
+    const savedWithAnchor = {
+      ...saved,
+      colors: ['#FF0000', '#00FF00', '#0000FF'],
+      locked: [true, false, true],
+      anchorIndex: 2,
+    }
+    const fromUrl = createInitialState({
+      urlColors: ['#FF0000', '#00FF00', '#0000FF'],
+      urlAnchorIndex: 1,
+      saved: savedWithAnchor,
+    })
+    expect(fromUrl.anchorIndex).toBe(1)
+
+    const withoutUrlAnchor = createInitialState({
+      urlColors: ['#FF0000', '#00FF00', '#0000FF'],
+      saved: savedWithAnchor,
+    })
+    expect(withoutUrlAnchor.anchorIndex).toBeNull()
+
+    for (const invalid of [3, -1, 1.5]) {
+      expect(
+        createInitialState({
+          urlColors: ['#FF0000', '#00FF00'],
+          urlAnchorIndex: invalid,
+          saved: null,
+        }).anchorIndex,
+      ).toBeNull()
+    }
+  })
+
+  it('loads a saved anchor without a URL palette and drops invalid stored positions', () => {
+    const savedWithAnchor = { ...saved, anchorIndex: 1 }
+    expect(createInitialState({ urlColors: null, saved: savedWithAnchor }).anchorIndex).toBe(1)
+    expect(
+      createInitialState({
+        urlColors: null,
+        saved: { ...savedWithAnchor, anchorIndex: 9 },
+      }).anchorIndex,
+    ).toBeNull()
+    expect(
+      createInitialState({
+        urlColors: null,
+        saved: { ...saved, anchorIndex: null },
+      }).anchorIndex,
+    ).toBeNull()
+    expect(createInitialState({ urlColors: null, saved: null }).anchorIndex).toBeNull()
   })
 })
 
@@ -496,6 +558,193 @@ describe('paletteReducer', () => {
     }
     expect(state.future).toHaveLength(0)
     expect(state.history).toHaveLength(HISTORY_LIMIT)
+  })
+})
+
+describe('paletteReducer harmony anchor', () => {
+  it('applies an anchor with regenerated colors, one undo snapshot, and redo', () => {
+    let state = anchoredState(
+      fixedSwatches(PALETTE, [true, true, false, false, false]),
+      null,
+      TRIADIC,
+    )
+    state = paletteReducer(state, {
+      type: 'applyAnchor',
+      anchorIndex: 1,
+      candidates: CANDIDATES,
+    })
+
+    expect(state.anchorIndex).toBe(1)
+    expect(state.settings).toEqual(TRIADIC)
+    expect(state.swatches.map((swatch) => swatch.hex)).toEqual([
+      '#FF0000',
+      '#00FF00',
+      '#CCCCCC',
+      '#DDDDDD',
+      '#EEEEEE',
+    ])
+    expect(state.history).toHaveLength(1)
+    expect(state.history[0].anchorIndex).toBeNull()
+    expect(state.history[0].swatches.map((swatch) => swatch.hex)).toEqual(PALETTE)
+
+    const undone = paletteReducer(state, { type: 'undo' })
+    expect(undone.anchorIndex).toBeNull()
+    expect(undone.swatches.map((swatch) => swatch.hex)).toEqual(PALETTE)
+    expect(undone.future).toHaveLength(1)
+
+    const redone = paletteReducer(undone, { type: 'redo' })
+    expect(redone.anchorIndex).toBe(1)
+    expect(redone.swatches.map((swatch) => swatch.hex)).toEqual(state.swatches.map((s) => s.hex))
+    expect(redone.future).toHaveLength(0)
+  })
+
+  it('ignores the active anchor and normalizes invalid positions', () => {
+    const state = anchoredState(fixedSwatches(PALETTE), 1)
+    expect(
+      paletteReducer(state, { type: 'applyAnchor', anchorIndex: 1, candidates: CANDIDATES }),
+    ).toBe(state)
+
+    const cleared = paletteReducer(state, {
+      type: 'applyAnchor',
+      anchorIndex: 99,
+      candidates: null,
+    })
+    expect(cleared.anchorIndex).toBeNull()
+    expect(cleared.history).toHaveLength(0)
+    expect(cleared.swatches).toBe(state.swatches)
+  })
+
+  it('updates only the anchor and clears redo when candidates are null or all colors lock', () => {
+    const unlockedState = stateFrom(fixedSwatches(PALETTE))
+    const withoutCandidates = paletteReducer(unlockedState, {
+      type: 'applyAnchor',
+      anchorIndex: 2,
+      candidates: null,
+    })
+    expect(withoutCandidates.anchorIndex).toBe(2)
+    expect(withoutCandidates.swatches).toBe(unlockedState.swatches)
+    expect(withoutCandidates.history).toHaveLength(0)
+
+    const lockedState = anchoredState(
+      fixedSwatches(['#FF0000', '#00FF00', '#0000FF'], [true, true, true]),
+      2,
+    )
+    const lockedOnly = paletteReducer(lockedState, {
+      type: 'applyAnchor',
+      anchorIndex: 0,
+      candidates: ['#111111', '#222222', '#333333'],
+    })
+    expect(lockedOnly.anchorIndex).toBe(0)
+    expect(lockedOnly.swatches).toBe(lockedState.swatches)
+    expect(lockedOnly.history).toHaveLength(0)
+
+    let branch = paletteReducer(stateFrom(fixedSwatches(PALETTE)), {
+      type: 'generate',
+      candidates: CANDIDATES,
+    })
+    branch = paletteReducer(branch, { type: 'undo' })
+    expect(branch.future).toHaveLength(1)
+    const settingsOnly = paletteReducer(branch, {
+      type: 'applyAnchor',
+      anchorIndex: 1,
+      candidates: null,
+    })
+    expect(settingsOnly.future).toHaveLength(0)
+  })
+
+  it('remaps anchors through reorders and undo/redo', () => {
+    expect(moveAnchorIndex(null, 0, 4)).toBeNull()
+    expect(moveAnchorIndex(0, 0, 4)).toBe(4)
+    expect(moveAnchorIndex(4, 0, 4)).toBe(3)
+    expect(moveAnchorIndex(2, 0, 4)).toBe(1)
+    expect(moveAnchorIndex(2, 4, 1)).toBe(3)
+    expect(moveAnchorIndex(0, 2, 4)).toBe(0)
+    expect(moveAnchorIndex(1, 2, 4)).toBe(1)
+
+    let state = anchoredState(fixedSwatches(PALETTE), 4)
+    state = paletteReducer(state, { type: 'reorder', fromIndex: 0, toIndex: 4 })
+    expect(state.anchorIndex).toBe(3)
+    const undone = paletteReducer(state, { type: 'undo' })
+    expect(undone.anchorIndex).toBe(4)
+    expect(paletteReducer(undone, { type: 'redo' }).anchorIndex).toBe(3)
+  })
+
+  it('adjusts or clears the anchor when removing swatches', () => {
+    let state = anchoredState(fixedSwatches(PALETTE), 2)
+    state = paletteReducer(state, { type: 'removeColor', id: state.swatches[0].id })
+    expect(state.anchorIndex).toBe(1)
+    expect(paletteReducer(paletteReducer(state, { type: 'undo' }), { type: 'redo' }).anchorIndex).toBe(1)
+
+    let anchoredToRemoved = anchoredState(fixedSwatches(PALETTE), 2)
+    anchoredToRemoved = paletteReducer(anchoredToRemoved, {
+      type: 'removeColor',
+      id: anchoredToRemoved.swatches[2].id,
+    })
+    expect(anchoredToRemoved.anchorIndex).toBeNull()
+
+    const afterAnchor = anchoredState(fixedSwatches(PALETTE), 1)
+    const removed = paletteReducer(afterAnchor, {
+      type: 'removeColor',
+      id: afterAnchor.swatches[3].id,
+    })
+    expect(removed.anchorIndex).toBe(1)
+  })
+
+  it('keeps the anchor through settings, color edits, locks, additions, and bulk colors', () => {
+    let state = anchoredState(fixedSwatches(PALETTE, [false, true, false, false, false]), 1)
+    state = paletteReducer(state, {
+      type: 'applySettings',
+      settings: TRIADIC,
+      candidates: CANDIDATES,
+    })
+    expect(state.anchorIndex).toBe(1)
+    expect(state.history[0].anchorIndex).toBe(1)
+
+    state = paletteReducer(state, { type: 'addColor', hex: '#123456' })
+    expect(state.anchorIndex).toBe(1)
+
+    state = paletteReducer(state, { type: 'toggleLock', id: state.swatches[1].id })
+    expect(state.anchorIndex).toBe(1)
+
+    state = paletteReducer(state, {
+      type: 'setColor',
+      id: state.swatches[0].id,
+      hex: '#ABCDEF',
+    })
+    expect(state.anchorIndex).toBe(1)
+
+    state = paletteReducer(state, {
+      type: 'applyColors',
+      colors: state.swatches.map((swatch, index) =>
+        index === 0 ? '#010203' : swatch.hex,
+      ),
+    })
+    expect(state.anchorIndex).toBe(1)
+
+    const undone = paletteReducer(state, { type: 'undo' })
+    expect(undone.anchorIndex).toBe(1)
+  })
+
+  it('clamps the anchor after extraction and resets it when restoring history', () => {
+    const state = anchoredState(fixedSwatches(PALETTE), 4)
+    const extracted = paletteReducer(state, {
+      type: 'applyExtraction',
+      extracted: ['#AA0000', '#AA1111', '#AA2222'],
+      targetCount: 3,
+    })
+    expect(extracted.swatches).toHaveLength(3)
+    expect(extracted.anchorIndex).toBeNull()
+    expect(extracted.history[0].anchorIndex).toBe(4)
+
+    const restored = paletteReducer(state, {
+      type: 'restoreHistory',
+      colors: ['#111111', '#222222', '#333333'],
+      settings: TRIADIC,
+    })
+    expect(restored.anchorIndex).toBeNull()
+    const undoneRestore = paletteReducer(restored, { type: 'undo' })
+    expect(undoneRestore.anchorIndex).toBe(4)
+    expect(undoneRestore.swatches.map((swatch) => swatch.hex)).toEqual(PALETTE)
   })
 })
 

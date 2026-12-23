@@ -37,7 +37,7 @@ import {
 } from './components/PaletteHistoryPanel'
 import { INSIGHTS_SIDEBAR_ID, PaletteInsights } from './components/PaletteInsights'
 import { PreferencesDialog } from './components/PreferencesDialog'
-import { StylePicker, type PickerKind } from './components/StylePicker'
+import { StylePicker, type AnchorOption, type PickerKind } from './components/StylePicker'
 import { PALETTE_LIMITS } from './config'
 import { useFavorites } from './hooks/useFavorites'
 import { useImageImport } from './hooks/useImageImport'
@@ -52,6 +52,7 @@ import {
   hasAdjustmentOffsets,
   type AdjustmentOffsets,
 } from './lib/adjustments'
+import { isChromaticHex, resolveHarmonyAnchor } from './lib/anchor'
 import { copyText } from './lib/clipboard'
 import {
   COLOR_VISION_OPTIONS,
@@ -100,6 +101,7 @@ function App() {
   const {
     swatches,
     settings,
+    anchorIndex,
     canUndo,
     canRedo,
     canAdd,
@@ -121,11 +123,17 @@ function App() {
     clearHistory,
     setHarmony,
     setMood,
+    setAnchor,
     undo,
     redo,
   } = usePalette(preferences)
   const { favorites, saveFavorite, updateFavorite, deleteFavorite, importFavorites } =
     useFavorites()
+
+  const harmonyAnchor = resolveHarmonyAnchor(swatches, anchorIndex)
+  const anchorOptions: AnchorOption[] = swatches.flatMap((swatch, index) =>
+    swatch.locked && isChromaticHex(swatch.hex) ? [{ index, hex: swatch.hex }] : [],
+  )
 
   const allLocked = swatches.every((swatch) => swatch.locked)
   const unlockedCount = swatches.reduce((count, swatch) => count + (swatch.locked ? 0 : 1), 0)
@@ -484,6 +492,17 @@ function App() {
     [notify, resetAdjustments, setMood],
   )
 
+  const handleAnchorSelect = useCallback(
+    (nextIndex: number | null) => {
+      resetAdjustments()
+      const result = setAnchor(nextIndex)
+      if (result === 'locked') {
+        notify('All colors are locked. Unlock a color to regenerate.')
+      }
+    },
+    [notify, resetAdjustments, setAnchor],
+  )
+
   const handleCopyLink = async () => {
     let url = window.location.href
     try {
@@ -491,6 +510,7 @@ function App() {
         window.location.href,
         swatches.map((swatch) => swatch.hex),
         settings,
+        anchorIndex,
       )
     } catch {
       // Fall back to the current address if URL construction is unavailable.
@@ -660,6 +680,12 @@ function App() {
       onToggle={() => togglePicker('harmony')}
       onClose={closePicker}
       onSelect={handleHarmonySelect}
+      anchor={{
+        options: anchorOptions,
+        value: harmonyAnchor.source === 'explicit' ? harmonyAnchor.index : null,
+        hasIneligibleSelection: anchorIndex !== null && harmonyAnchor.source !== 'explicit',
+        onSelect: handleAnchorSelect,
+      }}
       onSpaceGenerate={handleGenerate}
     />
   )
@@ -941,6 +967,7 @@ function App() {
         stacked={stacked}
         canRemove={canRemove}
         visionMode={visionMode}
+        anchorIndex={harmonyAnchor.index}
         onToggleLock={handleToggleLock}
         onColorChange={handleColorChange}
         onRemove={handleRemoveColor}

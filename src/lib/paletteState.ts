@@ -1,4 +1,5 @@
 import { HISTORY_LIMIT, PALETTE_LIMITS } from '../config'
+import { isValidAnchorIndex } from './anchor'
 import { normalizeHex } from './color'
 import { generatePalette } from './generator'
 import { DEFAULT_SETTINGS, isHarmonyMode, isMoodMode, type PaletteSettings } from './harmonies'
@@ -18,11 +19,14 @@ export interface Swatch {
 export interface PaletteHistoryEntry {
   swatches: Swatch[]
   settings: PaletteSettings
+  anchorIndex: number | null
 }
 
 export interface PaletteState {
   swatches: Swatch[]
   settings: PaletteSettings
+  /** Explicit harmony anchor row, or null for Automatic. */
+  anchorIndex: number | null
   /** Snapshots of previous palettes (colors, locks and settings) for undo. */
   history: PaletteHistoryEntry[]
   /** Snapshots of undone palettes, most recent last, for redo. */
@@ -99,11 +103,14 @@ export function createInitialSwatches({
 export interface InitialStateOptions extends InitialSwatchOptions {
   /** Harmony/mood decoded from the URL. Only used when `urlColors` is present. */
   urlSettings?: PaletteSettings
+  /** Explicit anchor decoded from the URL. Only used when `urlColors` is present. */
+  urlAnchorIndex?: number | null
 }
 
 export function createInitialState({
   urlColors,
   urlSettings,
+  urlAnchorIndex = null,
   saved,
   preferences = DEFAULT_PREFERENCES,
   random = Math.random,
@@ -111,21 +118,26 @@ export function createInitialState({
   const swatches = createInitialSwatches({ urlColors, saved, preferences, random })
 
   let settings: PaletteSettings
+  let anchorIndex: number | null
   if (urlColors) {
     settings = urlSettings ? { ...urlSettings } : { ...DEFAULT_SETTINGS }
+    anchorIndex = isValidAnchorIndex(urlAnchorIndex, swatches.length) ? urlAnchorIndex : null
   } else if (saved) {
     settings = { harmony: saved.harmony, mood: saved.mood }
+    anchorIndex = isValidAnchorIndex(saved.anchorIndex, swatches.length) ? saved.anchorIndex : null
   } else {
     const initial = normalizePreferences(preferences)
     settings = { harmony: initial.harmony, mood: initial.mood }
+    anchorIndex = null
   }
 
-  return { swatches, settings, history: [], future: [] }
+  return { swatches, settings, anchorIndex, history: [], future: [] }
 }
 
 export type PaletteAction =
   | { type: 'generate'; candidates: string[] }
   | { type: 'applySettings'; settings: PaletteSettings; candidates: string[] | null }
+  | { type: 'applyAnchor'; anchorIndex: number | null; candidates: string[] | null }
   | { type: 'applyExtraction'; extracted: string[]; targetCount: number }
   | { type: 'setColor'; id: string; hex: string }
   | { type: 'applyColors'; colors: string[] }
@@ -145,7 +157,20 @@ function snapshotState(state: PaletteState): PaletteHistoryEntry {
   return {
     swatches: cloneSwatches(state.swatches),
     settings: { ...state.settings },
+    anchorIndex: state.anchorIndex,
   }
+}
+
+/** Maps a palette position through a single from→to reorder. */
+export function moveAnchorIndex(
+  anchorIndex: number | null,
+  fromIndex: number,
+  toIndex: number,
+): number | null {
+  if (anchorIndex === null) return null
+  if (anchorIndex === fromIndex) return toIndex
+  const withoutMoved = anchorIndex > fromIndex ? anchorIndex - 1 : anchorIndex
+  return withoutMoved >= toIndex ? withoutMoved + 1 : withoutMoved
 }
 
 function pushSnapshot(
@@ -166,10 +191,10 @@ function withSnapshot(state: PaletteState): Pick<PaletteState, 'history' | 'futu
 function restoreSnapshot(
   state: PaletteState,
   snapshot: PaletteHistoryEntry,
-): Pick<PaletteState, 'swatches' | 'settings'> {
+): Pick<PaletteState, 'swatches' | 'settings' | 'anchorIndex'> {
   // Locks are deliberate user intent: keep the current lock state for
   // swatches that still exist, and fall back to the snapshot for swatches
-  // that are being restored. Colors and settings come from the snapshot.
+  // that are being restored. Colors, settings and anchor come from the snapshot.
   const currentLocks = new Map(state.swatches.map((swatch) => [swatch.id, swatch.locked]))
   return {
     swatches: snapshot.swatches.map((swatch) => ({
@@ -177,6 +202,7 @@ function restoreSnapshot(
       locked: currentLocks.get(swatch.id) ?? swatch.locked,
     })),
     settings: { ...snapshot.settings },
+    anchorIndex: snapshot.anchorIndex ?? null,
   }
 }
 
@@ -288,6 +314,27 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
       return {
         swatches: applyCandidates(state.swatches, action.candidates),
         settings: { ...action.settings },
+        anchorIndex: state.anchorIndex,
+        ...withSnapshot(state),
+      }
+    }
+
+    case 'applyAnchor': {
+      const nextAnchor = isValidAnchorIndex(action.anchorIndex, state.swatches.length)
+        ? action.anchorIndex
+        : null
+      if (nextAnchor === state.anchorIndex) return state
+
+      // With no unlocked colors, or when the caller has no regenerated
+      // candidates, only the anchor setting changes and no undo entry is created.
+      if (!action.candidates || state.swatches.every((swatch) => swatch.locked)) {
+        return { ...state, anchorIndex: nextAnchor, future: [] }
+      }
+
+      return {
+        swatches: applyCandidates(state.swatches, action.candidates),
+        settings: { ...state.settings },
+        anchorIndex: nextAnchor,
         ...withSnapshot(state),
       }
     }
@@ -320,7 +367,16 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
         )
       if (unchanged) return state
 
-      return { ...state, swatches, ...withSnapshot(state) }
+      const nextAnchor =
+        state.anchorIndex !== null && state.anchorIndex < swatches.length
+          ? state.anchorIndex
+          : null
+      return {
+        ...state,
+        swatches,
+        anchorIndex: nextAnchor,
+        ...withSnapshot(state),
+      }
     }
 
     case 'setColor': {
@@ -388,6 +444,7 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
       return {
         swatches,
         settings: { ...action.settings },
+        anchorIndex: null,
         ...withSnapshot(state),
       }
     }
@@ -412,11 +469,19 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
 
     case 'removeColor': {
       if (state.swatches.length <= PALETTE_LIMITS.min) return state
-      if (!state.swatches.some((swatch) => swatch.id === action.id)) return state
+      const removedIndex = state.swatches.findIndex((swatch) => swatch.id === action.id)
+      if (removedIndex < 0) return state
+
+      let anchorIndex = state.anchorIndex
+      if (anchorIndex !== null) {
+        if (anchorIndex === removedIndex) anchorIndex = null
+        else if (anchorIndex > removedIndex) anchorIndex -= 1
+      }
 
       return {
         ...state,
         swatches: state.swatches.filter((swatch) => swatch.id !== action.id),
+        anchorIndex,
         ...withSnapshot(state),
       }
     }
@@ -440,7 +505,12 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
       const [moved] = swatches.splice(fromIndex, 1)
       if (!moved) return state
       swatches.splice(toIndex, 0, moved)
-      return { ...state, swatches, ...withSnapshot(state) }
+      return {
+        ...state,
+        swatches,
+        anchorIndex: moveAnchorIndex(state.anchorIndex, fromIndex, toIndex),
+        ...withSnapshot(state),
+      }
     }
 
     case 'undo': {

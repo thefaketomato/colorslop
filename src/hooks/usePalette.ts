@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { PALETTE_LIMITS } from '../config'
 import { adjustSwatches, type AdjustmentOffsets } from '../lib/adjustments'
+import {
+  isChromaticHex,
+  isValidAnchorIndex,
+  resolveHarmonyAnchor,
+} from '../lib/anchor'
 import { normalizeHex } from '../lib/color'
 import { simulateSwatches, type ColorVisionMode } from '../lib/colorVision'
 import type { FavoritePalette } from '../lib/favorites'
@@ -27,7 +32,12 @@ import {
 } from '../lib/preferences'
 import { arrangeExtraction, createInitialState, paletteReducer, settingsEqual } from '../lib/paletteState'
 import { readStoredPalette, saveStoredPalette } from '../lib/storage'
-import { parsePaletteParams, parseSettingsParams, syncPaletteToUrl } from '../lib/urlState'
+import {
+  parseAnchorParam,
+  parsePaletteParams,
+  parseSettingsParams,
+  syncPaletteToUrl,
+} from '../lib/urlState'
 
 /** Outcome of choosing a harmony or mood from a picker. */
 export type SettingsApplyResult = 'unchanged' | 'locked' | 'regenerated'
@@ -37,9 +47,11 @@ function readInitialState(preferences: GenerationPreferences) {
     return createInitialState({ urlColors: null, saved: null, preferences })
   }
   const search = window.location.search
+  const urlColors = parsePaletteParams(search)
   return createInitialState({
-    urlColors: parsePaletteParams(search),
+    urlColors,
     urlSettings: parseSettingsParams(search),
+    urlAnchorIndex: urlColors ? parseAnchorParam(search, urlColors.length) : null,
     saved: readStoredPalette(),
     preferences,
   })
@@ -47,30 +59,31 @@ function readInitialState(preferences: GenerationPreferences) {
 
 export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFERENCES) {
   const [state, dispatch] = useReducer(paletteReducer, preferences, readInitialState)
-  const { swatches, settings, history, future } = state
+  const { swatches, settings, anchorIndex, history, future } = state
   const [paletteHistory, setPaletteHistory] = useState<PaletteHistoryRecord[]>(() =>
     typeof window === 'undefined' ? [] : readStoredHistory(),
   )
 
   // Event handlers read the latest state through a ref so callbacks stay
   // referentially stable for memoized children.
-  const latestRef = useRef({ swatches, settings })
+  const latestRef = useRef({ swatches, settings, anchorIndex })
   useEffect(() => {
-    latestRef.current = { swatches, settings }
-  }, [swatches, settings])
+    latestRef.current = { swatches, settings, anchorIndex }
+  }, [swatches, settings, anchorIndex])
 
   // Keep the URL and local storage in sync with every palette/settings change.
   useEffect(() => {
     const colors = swatches.map((swatch) => swatch.hex)
     const locked = swatches.map((swatch) => swatch.locked)
-    syncPaletteToUrl(colors, settings)
+    syncPaletteToUrl(colors, settings, anchorIndex)
     saveStoredPalette({
       colors,
       locked,
       harmony: settings.harmony,
       mood: settings.mood,
+      anchorIndex,
     })
-  }, [swatches, settings])
+  }, [swatches, settings, anchorIndex])
 
   // Persist durable palette history separately from the in-memory undo stack.
   useEffect(() => {
@@ -98,6 +111,7 @@ export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFEREN
       swatches: latest.swatches,
       harmony: latest.settings.harmony,
       mood: latest.settings.mood,
+      anchorIndex: latest.anchorIndex,
     })
     const nextColors = latest.swatches.map((swatch, index) =>
       swatch.locked ? swatch.hex : (result.colors[index] ?? swatch.hex),
@@ -125,6 +139,7 @@ export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFEREN
         swatches: latest.swatches,
         harmony: next.harmony,
         mood: next.mood,
+        anchorIndex: latest.anchorIndex,
       })
       const nextColors = latest.swatches.map((swatch, index) =>
         swatch.locked ? swatch.hex : (result.colors[index] ?? swatch.hex),
@@ -143,14 +158,58 @@ export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFEREN
 
   const setMood = useCallback((mood: MoodMode) => applySettings({ mood }), [applySettings])
 
+  /**
+   * Chooses an explicit locked chromatic anchor, or null for Automatic.
+   * Regenerates unlocked colors like a harmony/mood change and records one
+   * undo/history step. Invalid or ineligible explicit choices are ignored.
+   */
+  const setAnchor = useCallback(
+    (nextIndex: number | null): SettingsApplyResult => {
+      const latest = latestRef.current
+      const normalized =
+        nextIndex === null
+          ? null
+          : isValidAnchorIndex(nextIndex, latest.swatches.length)
+            ? nextIndex
+            : null
+      if (normalized === latest.anchorIndex) return 'unchanged'
+
+      if (normalized !== null) {
+        const target = latest.swatches[normalized]
+        if (!target?.locked || !isChromaticHex(target.hex)) return 'unchanged'
+      }
+
+      if (latest.swatches.every((swatch) => swatch.locked)) {
+        dispatch({ type: 'applyAnchor', anchorIndex: normalized, candidates: null })
+        return 'locked'
+      }
+
+      const result = generatePalette({
+        swatches: latest.swatches,
+        harmony: latest.settings.harmony,
+        mood: latest.settings.mood,
+        anchorIndex: normalized,
+      })
+      const nextColors = latest.swatches.map((swatch, index) =>
+        swatch.locked ? swatch.hex : (result.colors[index] ?? swatch.hex),
+      )
+      dispatch({ type: 'applyAnchor', anchorIndex: normalized, candidates: result.colors })
+      recordHistory(nextColors, latest.settings)
+      return 'regenerated'
+    },
+    [recordHistory],
+  )
+
   const addColor = useCallback((): boolean => {
     const latest = latestRef.current
     if (latest.swatches.length >= PALETTE_LIMITS.max) return false
 
+    const effectiveAnchor = resolveHarmonyAnchor(latest.swatches, latest.anchorIndex)
     const result = generateAdditionalColor({
       colors: latest.swatches.map((swatch) => swatch.hex),
       harmony: latest.settings.harmony,
       mood: latest.settings.mood,
+      anchorIndex: effectiveAnchor.index,
     })
     const nextColors = [...latest.swatches.map((swatch) => swatch.hex), result.hex]
     dispatch({ type: 'addColor', hex: result.hex })
@@ -388,6 +447,7 @@ export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFEREN
   return {
     swatches,
     settings,
+    anchorIndex,
     canUndo: history.length > 0,
     canRedo: future.length > 0,
     canAdd: swatches.length < PALETTE_LIMITS.max,
@@ -409,6 +469,7 @@ export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFEREN
     clearHistory,
     setHarmony,
     setMood,
+    setAnchor,
     undo,
     redo,
   }

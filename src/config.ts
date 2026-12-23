@@ -11,6 +11,7 @@ export const PALETTE_LIMITS = {
 export const PALETTE_PARAM = 'palette'
 export const HARMONY_PARAM = 'harmony'
 export const MOOD_PARAM = 'mood'
+export const ANCHOR_PARAM = 'anchor'
 export const STORAGE_KEY = 'colorslop.palette.v1'
 export const HISTORY_STORAGE_KEY = 'colorslop.history.v1'
 export const HISTORY_LIMIT = 50

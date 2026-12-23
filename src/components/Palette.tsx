@@ -10,6 +10,8 @@ interface PaletteProps {
   stacked: boolean
   canRemove: boolean
   visionMode: ColorVisionMode
+  /** Effective harmony anchor row, or null when no chromatic color is locked. */
+  anchorIndex: number | null
   onToggleLock: (id: string) => void
   onColorChange: (id: string, hex: string) => void
   onRemove: (id: string) => void
@@ -45,6 +47,7 @@ export function Palette({
   stacked,
   canRemove,
   visionMode,
+  anchorIndex,
   onToggleLock,
   onColorChange,
   onRemove,
@@ -271,6 +274,7 @@ export function Palette({
           stacked={stacked}
           canRemove={canRemove}
           visionMode={visionMode}
+          isAnchor={anchorIndex === index}
           isDragging={draggingId === swatch.id}
           onToggleLock={onToggleLock}
           onColorChange={onColorChange}

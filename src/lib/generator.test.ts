@@ -129,6 +129,112 @@ describe('generatePalette', () => {
     }
   })
 
+  it('uses the selected explicit anchor for every harmony, mood, and size', () => {
+    const selectedHue = hexToOklch('#FF0000').h
+    const selectedAnchor = oklchToHex({ l: 0.68, c: 0.16, h: selectedHue })
+    const firstLock = oklchToHex({
+      l: 0.66,
+      c: 0.15,
+      h: normalizeHue(selectedHue + 55),
+    })
+    const anchorHue = hexToOklch(selectedAnchor).h
+
+    for (const harmony of CONCRETE_HARMONIES) {
+      for (const mood of CONCRETE_MOODS) {
+        for (const count of [2, 3, 5, 9, 16]) {
+          const swatches = unlocked(count)
+          swatches[0] = { hex: firstLock, locked: true }
+          swatches[1] = { hex: selectedAnchor, locked: true }
+          const result = generatePalette({
+            swatches,
+            harmony,
+            mood,
+            anchorIndex: 1,
+            random: seededRandom(31 + harmony.length + mood.length + count),
+          })
+          const offsets = harmonyOffsets(harmony, count)
+          const tolerance = hueTolerance(harmony, count)
+
+          expect(result.colors[0]).toBe(firstLock)
+          expect(result.colors[1]).toBe(selectedAnchor)
+          result.colors.forEach((hex, index) => {
+            if (index < 2) return
+            const color = hexToOklch(hex)
+            if (color.c < ACHROMATIC_CHROMA) return
+            expect(
+              nearestFamilyDistance(color.h, anchorHue, offsets),
+              `${harmony}/${mood}/${count} color ${index}`,
+            ).toBeLessThanOrEqual(tolerance)
+          })
+        }
+      }
+    }
+  })
+
+  it('keeps Auto harmony aligned to the selected anchor while fitting all locks', () => {
+    const selectedHue = hexToOklch('#00AAFF').h
+    const selectedAnchor = oklchToHex({ l: 0.66, c: 0.15, h: selectedHue })
+    const firstLock = oklchToHex({
+      l: 0.62,
+      c: 0.16,
+      h: normalizeHue(selectedHue + 55),
+    })
+    const anchorHue = hexToOklch(selectedAnchor).h
+
+    for (let seed = 1; seed <= 8; seed += 1) {
+      const swatches = unlocked(5)
+      swatches[0] = { hex: firstLock, locked: true }
+      swatches[1] = { hex: selectedAnchor, locked: true }
+      const result = generatePalette({
+        swatches,
+        harmony: 'auto',
+        mood: 'balanced',
+        anchorIndex: 1,
+        random: seededRandom(seed * 17),
+      })
+      const offsets = harmonyOffsets(result.harmony, 5)
+      const tolerance = hueTolerance(result.harmony, 5)
+      expect(result.colors[0]).toBe(firstLock)
+      expect(result.colors[1]).toBe(selectedAnchor)
+      for (const hex of result.colors.slice(2)) {
+        const color = hexToOklch(hex)
+        if (color.c < ACHROMATIC_CHROMA) continue
+        expect(
+          nearestFamilyDistance(color.h, anchorHue, offsets),
+          `seed ${seed} ${result.harmony}`,
+        ).toBeLessThanOrEqual(tolerance)
+      }
+    }
+  })
+
+  it('falls back to the first locked chromatic swatch when the explicit anchor is ineligible', () => {
+    const lockHue = hexToOklch('#FF0000').h
+    const swatches = unlocked(5)
+    swatches[0] = { hex: '#FF0000', locked: true }
+    swatches[1] = { hex: '#0000FF', locked: false }
+    swatches[2] = { hex: '#808080', locked: true }
+    const offsets = harmonyOffsets('triadic', 5)
+    const tolerance = hueTolerance('triadic', 5)
+
+    for (const anchorIndex of [1, 2]) {
+      const result = generatePalette({
+        swatches,
+        harmony: 'triadic',
+        mood: 'balanced',
+        anchorIndex,
+        random: seededRandom(23 + anchorIndex),
+      })
+      expect(result.colors[0]).toBe('#FF0000')
+      expect(result.colors[1]).toMatch(HEX)
+      expect(result.colors[2]).toBe('#808080')
+      for (const hex of result.colors.slice(3)) {
+        const color = hexToOklch(hex)
+        if (color.c < ACHROMATIC_CHROMA) continue
+        expect(nearestFamilyDistance(color.h, lockHue, offsets)).toBeLessThanOrEqual(tolerance)
+      }
+    }
+  })
+
   it('keeps monochromatic hues tightly clustered around a locked anchor', () => {
     const swatches = unlocked(6)
     swatches[0] = { hex: '#3355AA', locked: true }
@@ -560,6 +666,31 @@ describe('generateAdditionalColor', () => {
       if (color.c < ACHROMATIC_CHROMA) continue
       chromaticChecks += 1
       expect(hueDistance(color.h, anchorHue)).toBeLessThanOrEqual(9)
+    }
+    expect(chromaticChecks).toBeGreaterThan(0)
+  })
+
+  it('uses an explicit hue anchor for chromatic additions', () => {
+    const firstHue = hexToOklch('#FF0000').h
+    const selectedHue = hexToOklch('#0000FF').h
+    const colors = [
+      oklchToHex({ l: 0.64, c: 0.17, h: firstHue }),
+      oklchToHex({ l: 0.62, c: 0.16, h: selectedHue }),
+      '#F7F7F7',
+    ]
+    let chromaticChecks = 0
+    for (let seed = 1; seed <= 12; seed += 1) {
+      const added = generateAdditionalColor({
+        colors,
+        harmony: 'monochromatic',
+        mood: 'balanced',
+        anchorIndex: 1,
+        random: seededRandom(seed * 7),
+      })
+      const color = hexToOklch(added.hex)
+      if (color.c < ACHROMATIC_CHROMA) continue
+      chromaticChecks += 1
+      expect(hueDistance(color.h, selectedHue)).toBeLessThanOrEqual(9)
     }
     expect(chromaticChecks).toBeGreaterThan(0)
   })

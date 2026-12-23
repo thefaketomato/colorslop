@@ -2,7 +2,7 @@
 
 Future features, bug fixes, and quality work. Shipped items stay here with status `Done` so progress remains visible; new work is added as `Planned` or `Exploring`.
 
-_Last updated: 2026-12-22_
+_Last updated: 2026-12-23_
 
 ## Priorities and statuses
 
@@ -38,7 +38,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [F-10](#f-10--redo-stack) | Feature | P2 | Done | Redo stack |
 | [F-11](#f-11--generation-defaults-and-preferences) | Feature | P3 | Done | Generation defaults and preferences |
 | [F-12](#f-12--keyboard-shortcuts-help-overlay) | Feature | P3 | Exploring | Keyboard shortcuts help overlay |
-| [F-13](#f-13--choose-the-harmony-anchor) | Feature | P3 | Exploring | Choose the harmony anchor |
+| [F-13](#f-13--choose-the-harmony-anchor) | Feature | P3 | Done | Choose the harmony anchor |
 | [B-01](#b-01--restore-keyboard-focus-after-removing-a-swatch) | Bug | P1 | Confirmed | Restore keyboard focus after removing a swatch |
 | [B-02](#b-02--sync-palette-state-across-browser-tabs) | Bug | P2 | Confirmed | Sync palette state across browser tabs |
 | [B-03](#b-03--handle-canceled-native-color-picker-sessions) | Bug | P2 | Done | Handle canceled native color picker sessions |
@@ -248,10 +248,15 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### F-13 · Choose the harmony anchor
 
-**Priority:** P3 · **Status:** Exploring
+**Priority:** P3 · **Status:** Done (2026-12-23)
 
-- Advanced control to choose which chromatic swatch anchors explicit harmonies (currently the first chromatic locked swatch) or to preview anchors when none are locked.
-- Could help when multiple locks conflict with the chosen scheme; needs clear UX in picker/palette and tests for anchor selection with Auto scoring.
+**Delivered**
+- **Anchor model (`src/lib/anchor.ts`):** `resolveHarmonyAnchor` picks an eligible explicit anchor (in-range, locked, chromatic), otherwise the first locked chromatic swatch, otherwise random hue; `isChromaticHex`, `isValidAnchorIndex`, and shared `ACHROMATIC_CHROMA` back UI, state, and generator validation. `generatePalette` and `generateAdditionalColor` accept `anchorIndex`, so explicit anchors drive hue-family 0 for every harmony/mood and add-color (including Auto, which still fits all locked hues when choosing a scheme).
+- **Palette state and persistence:** `anchorIndex: number | null` sits outside `PaletteSettings` (history/favorites/insights schemas unchanged) in palette state and undo snapshots. Selecting an anchor regenerates unlocked colors around it with one undo snapshot, one durable-history record when colors change, URL/storage sync, and adjustment-preview reset; all-locked selection updates settings only with the existing hint. Reordering remaps the anchor to follow its swatch; removing adjusts/clears; extraction clamps; restoring history/favorites resets it; undo/redo restores it. Raw explicit choices survive unlock/achromatic edits but effective resolution falls back to Auto until eligible again. Persisted as 1-based URL `anchor=N` (validated, omitted when Automatic) and `anchorIndex` in `colorslop.palette.v1` (old snapshots load as `null`); shared links open unlocked with Auto active until that row is locked, while same-browser reload restores locks and anchor.
+- **Picker and swatch UX:** the Harmony popover (`StylePicker.tsx`) gained a “Hue anchor” radiogroup with Auto plus color-dot chips for each locked chromatic swatch (`Color N #RRGGBB`), a helper note covering zero/one/multiple locks and a warning when a saved explicit anchor is ineligible, and selection that closes the popover, returns focus to the trigger, and arms the Space generate guard. The effective anchor swatch shows a small anchor badge on its lock control (`.swatch__anchor-badge`, lock title appends `· Harmony anchor`) and `, harmony anchor` in its accessible group label. Verified visually in Firefox at 1280px, 16-column density, 390px, and 320px compact layouts (anchor section scrolls with the popover).
+- **Auto fallback and re-lock behavior:** selecting Auto clears the explicit choice; unlocking or desaturating the anchor moves the badge to the automatic anchor (or removes it) while keeping the saved choice; re-locking/restoring chroma restores it. Auto harmony still scores all locked hues, and add-color uses the effective anchor.
+- **Coverage/docs:** new `anchor.test.ts` and `anchorIndex`/`anchor` URL/store/reducer cases; generator tests cover explicit-anchor alignment across every harmony × mood and counts 2/3/5/9/16, Auto with multiple locks, ineligible fallback, and add-color; new `AppAnchor.test.tsx` covers picker chips/notes, regenerate/undo/redo, Auto clear, unlock fallback/relock, all-locked behavior, keyboard selection + Space guard, reload persistence, shared-link fallback, and invalid URL anchors. README (features, color theory, URL format, architecture, tests), AGENTS, and BACKLOG updated.
+- **Deferred:** selecting an unlocked swatch as a soft anchor or previewing anchors with zero locks; v1 intentionally anchors only locked chromatic swatches, with helper text pointing users to lock a chromatic color first.
 
 ### F-14 · Pick a new name for the app
 

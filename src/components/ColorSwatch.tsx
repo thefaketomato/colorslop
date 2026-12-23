@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, KeyboardEvent } from 'react'
 import {
+  Anchor,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -32,6 +33,7 @@ interface ColorSwatchProps {
   stacked: boolean
   canRemove: boolean
   visionMode: ColorVisionMode
+  isAnchor: boolean
   isDragging: boolean
   onToggleLock: (id: string) => void
   onColorChange: (id: string, hex: string) => void
@@ -55,6 +57,7 @@ export function ColorSwatch({
   stacked,
   canRemove,
   visionMode,
+  isAnchor,
   isDragging,
   onToggleLock,
   onColorChange,
@@ -214,9 +217,10 @@ export function ColorSwatch({
     onMove(swatch.id, delta)
   }
 
+  const stateSuffix = `${swatch.locked ? ', locked' : ''}${isAnchor ? ', harmony anchor' : ''}`
   const groupLabel = isSimulating
-    ? `Color ${index + 1} of ${total}: ${swatch.hex} original, ${displayHex} ${visionName}${swatch.locked ? ', locked' : ''}`
-    : `Color ${index + 1} of ${total}: ${swatch.hex}${swatch.locked ? ', locked' : ''}`
+    ? `Color ${index + 1} of ${total}: ${swatch.hex} original, ${displayHex} ${visionName}${stateSuffix}`
+    : `Color ${index + 1} of ${total}: ${swatch.hex}${stateSuffix}`
 
   const originalControl = isEditing ? (
     <form className="hex-editor" onSubmit={handleSubmit} noValidate>
@@ -343,20 +347,27 @@ export function ColorSwatch({
         </div>
 
         <div className="swatch__actions">
-          <button
-            type="button"
-            className={`swatch-action${swatch.locked ? ' is-active' : ''}`}
-            onClick={() => onToggleLock(swatch.id)}
-            aria-pressed={swatch.locked}
-            aria-label={`${lockLabel} ${swatch.hex}`}
-            title={lockLabel}
-          >
-            {swatch.locked ? (
-              <Lock size={17} strokeWidth={2.3} aria-hidden="true" />
-            ) : (
-              <LockOpen size={17} strokeWidth={2.1} aria-hidden="true" />
+          <span className="swatch__lock-wrap">
+            <button
+              type="button"
+              className={`swatch-action${swatch.locked ? ' is-active' : ''}`}
+              onClick={() => onToggleLock(swatch.id)}
+              aria-pressed={swatch.locked}
+              aria-label={`${lockLabel} ${swatch.hex}`}
+              title={isAnchor ? `${lockLabel} · Harmony anchor` : lockLabel}
+            >
+              {swatch.locked ? (
+                <Lock size={17} strokeWidth={2.3} aria-hidden="true" />
+              ) : (
+                <LockOpen size={17} strokeWidth={2.1} aria-hidden="true" />
+              )}
+            </button>
+            {isAnchor && (
+              <span className="swatch__anchor-badge" aria-hidden="true">
+                <Anchor size={10} strokeWidth={2.5} />
+              </span>
             )}
-          </button>
+          </span>
 
           <button
             type="button"

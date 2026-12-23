@@ -272,7 +272,9 @@ describe('palette insights sidebar', () => {
     await user.click(screen.getByRole('button', { name: 'Harmony: Auto' }))
     expect(screen.getByRole('dialog', { name: 'Color harmony' })).toBeInTheDocument()
     expect(getSidebar()).toBeInTheDocument()
-    const autoOption = screen.getByRole('radio', { name: /^Auto/ })
+    const autoOption = within(
+      screen.getByRole('radiogroup', { name: 'Color harmony' }),
+    ).getByRole('radio', { name: /^Auto/ })
     expect(autoOption).toHaveFocus()
     await user.keyboard('{ArrowDown}')
     const analogousOption = screen.getByRole('radio', { name: /^Analogous/ })

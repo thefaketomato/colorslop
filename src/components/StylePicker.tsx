@@ -12,6 +12,20 @@ interface PickerOption<T extends string> {
   description: string
 }
 
+export interface AnchorOption {
+  index: number
+  hex: string
+}
+
+export interface AnchorControlProps {
+  options: readonly AnchorOption[]
+  /** Explicit selected anchor, or null when Automatic is effective. */
+  value: number | null
+  /** Raw explicit choice exists but is not currently locked and chromatic. */
+  hasIneligibleSelection: boolean
+  onSelect: (index: number | null) => void
+}
+
 interface StylePickerProps<T extends string> {
   kind: PickerKind
   value: T
@@ -20,6 +34,8 @@ interface StylePickerProps<T extends string> {
   onToggle: () => void
   onClose: () => void
   onSelect: (value: T) => void
+  /** Optional harmony-anchor section rendered inside the same popover. */
+  anchor?: AnchorControlProps
   /** Global Space shortcut, used once after a selection when focus returns to the trigger. */
   onSpaceGenerate: () => void
 }
@@ -113,10 +129,13 @@ export function StylePicker<T extends string>({
   onToggle,
   onClose,
   onSelect,
+  anchor,
   onSpaceGenerate,
 }: StylePickerProps<T>) {
   const baseId = useId()
   const headingId = `${baseId}-heading`
+  const anchorHeadingId = `${baseId}-anchor-heading`
+  const anchorNoteId = `${baseId}-anchor-note`
   const dialogId = `${baseId}-dialog`
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -182,12 +201,31 @@ export function StylePicker<T extends string>({
     }
   }, [isOpen, onClose])
 
-  const handleSelect = (nextValue: T) => {
-    onSelect(nextValue)
+  const returnToTrigger = () => {
     onClose()
     generateOnSpaceRef.current = true
     triggerRef.current?.focus()
   }
+
+  const handleSelect = (nextValue: T) => {
+    onSelect(nextValue)
+    returnToTrigger()
+  }
+
+  const handleAnchorSelect = (nextIndex: number | null) => {
+    if (!anchor) return
+    anchor.onSelect(nextIndex)
+    returnToTrigger()
+  }
+
+  const anchorNote =
+    anchor && anchor.options.length === 0
+      ? 'No locked chromatic colors. Auto uses a random hue until you lock one.'
+      : anchor && anchor.options.length === 1
+        ? `Auto uses ${anchor.options[0].hex}, the only locked chromatic color.`
+        : 'Auto uses the first locked chromatic color.'
+
+  const anchorDescription = `${anchor?.hasIneligibleSelection ? 'The saved anchor is no longer locked and chromatic, so Auto is active. ' : ''}${anchorNote}`
 
   const handleTriggerClick = () => {
     generateOnSpaceRef.current = false
@@ -318,6 +356,63 @@ export function StylePicker<T extends string>({
               )
             })}
           </div>
+
+          {anchor && (
+            <div className="style-picker__anchor">
+              <div className="style-picker__anchor-header">
+                <span id={anchorHeadingId} className="style-picker__anchor-title">
+                  Hue anchor
+                </span>
+                <span className="style-picker__anchor-subtitle">
+                  Which locked color sets the scheme
+                </span>
+              </div>
+              <div
+                className="style-picker__anchor-options"
+                role="radiogroup"
+                aria-labelledby={anchorHeadingId}
+                aria-describedby={anchorNoteId}
+              >
+                <label
+                  className={`style-picker__anchor-option${anchor.value === null ? ' is-selected' : ''}`}
+                >
+                  <input
+                    type="radio"
+                    name={`${baseId}-anchor`}
+                    checked={anchor.value === null}
+                    onChange={() => handleAnchorSelect(null)}
+                  />
+                  <span className="style-picker__anchor-label">Auto</span>
+                </label>
+                {anchor.options.map((option) => (
+                  <label
+                    key={`${option.index}-${option.hex}`}
+                    className={`style-picker__anchor-option${anchor.value === option.index ? ' is-selected' : ''}`}
+                    title={`Color ${option.index + 1} · ${option.hex}`}
+                  >
+                    <input
+                      type="radio"
+                      name={`${baseId}-anchor`}
+                      checked={anchor.value === option.index}
+                      onChange={() => handleAnchorSelect(option.index)}
+                    />
+                    <span
+                      className="style-picker__anchor-swatch"
+                      style={{ backgroundColor: option.hex }}
+                      aria-hidden="true"
+                    />
+                    <span className="style-picker__anchor-label">
+                      Color {option.index + 1}{' '}
+                      <span className="sr-only">{option.hex}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <p id={anchorNoteId} className="style-picker__anchor-note">
+                {anchorDescription}
+              </p>
+            </div>
+          )}
         </div>
       )}
     </div>

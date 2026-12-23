@@ -1,4 +1,11 @@
-import { HARMONY_PARAM, MOOD_PARAM, PALETTE_LIMITS, PALETTE_PARAM } from '../config'
+import {
+  ANCHOR_PARAM,
+  HARMONY_PARAM,
+  MOOD_PARAM,
+  PALETTE_LIMITS,
+  PALETTE_PARAM,
+} from '../config'
+import { isValidAnchorIndex } from './anchor'
 import {
   DEFAULT_SETTINGS,
   isHarmonyMode,
@@ -42,14 +49,24 @@ export function parseSettingsParams(search: string): PaletteSettings {
   }
 }
 
+/** Reads the 1-based anchor position; missing or invalid values become null (Automatic). */
+export function parseAnchorParam(search: string, colorCount: number): number | null {
+  const raw = new URLSearchParams(search).get(ANCHOR_PARAM)
+  if (!raw || !/^[1-9]\d*$/.test(raw)) return null
+  const index = Number(raw) - 1
+  return isValidAnchorIndex(index, colorCount) ? index : null
+}
+
 /**
- * Returns `href` with the palette and non-auto settings set, preserving other
- * params and the hash. Auto values are omitted to keep links clean.
+ * Returns `href` with the palette, non-auto settings, and explicit anchor set,
+ * preserving other params and the hash. Auto values and Automatic anchors are
+ * omitted to keep links clean.
  */
 export function buildPaletteUrl(
   href: string,
   colors: string[],
   settings: PaletteSettings = DEFAULT_SETTINGS,
+  anchorIndex: number | null = null,
 ): string {
   const url = new URL(href)
   url.searchParams.set(PALETTE_PARAM, serializePalette(colors))
@@ -66,6 +83,12 @@ export function buildPaletteUrl(
     url.searchParams.set(MOOD_PARAM, settings.mood)
   }
 
+  if (isValidAnchorIndex(anchorIndex, colors.length)) {
+    url.searchParams.set(ANCHOR_PARAM, String(anchorIndex + 1))
+  } else {
+    url.searchParams.delete(ANCHOR_PARAM)
+  }
+
   return url.toString()
 }
 
@@ -73,11 +96,12 @@ export function buildPaletteUrl(
 export function syncPaletteToUrl(
   colors: string[],
   settings: PaletteSettings = DEFAULT_SETTINGS,
+  anchorIndex: number | null = null,
   location: Pick<Location, 'href'> = window.location,
   history: Pick<History, 'state' | 'replaceState'> = window.history,
 ): void {
   try {
-    const next = buildPaletteUrl(location.href, colors, settings)
+    const next = buildPaletteUrl(location.href, colors, settings, anchorIndex)
     if (next !== location.href) {
       history.replaceState(history.state, '', next)
     }

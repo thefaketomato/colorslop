@@ -95,6 +95,7 @@ describe('loading and sharing', () => {
       locked: [false, false, false],
       harmony: 'auto',
       mood: 'auto',
+      anchorIndex: null,
     })
   })
 
@@ -758,7 +759,12 @@ describe('harmony and mood pickers', () => {
 
     await user.click(screen.getByRole('button', { name: 'Harmony: Auto' }))
     const dialog = screen.getByRole('dialog', { name: 'Color harmony' })
-    await user.click(within(dialog).getByRole('radio', { name: /^Auto/ }))
+    await user.click(
+      within(within(dialog).getByRole('radiogroup', { name: 'Color harmony' })).getByRole(
+        'radio',
+        { name: /^Auto/ },
+      ),
+    )
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Harmony: Auto' })).toHaveFocus()
@@ -844,7 +850,12 @@ describe('harmony and mood pickers', () => {
 
     await user.keyboard('{Enter}')
     let dialog = screen.getByRole('dialog', { name: 'Color harmony' })
-    expect(within(dialog).getByRole('radio', { name: /^Auto/ })).toHaveFocus()
+    expect(
+      within(within(dialog).getByRole('radiogroup', { name: 'Color harmony' })).getByRole(
+        'radio',
+        { name: /^Auto/ },
+      ),
+    ).toHaveFocus()
 
     await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}')
     const triadicOption = within(dialog).getByRole('radio', { name: /^Triadic/ })
