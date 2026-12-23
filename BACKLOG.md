@@ -43,12 +43,15 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [B-02](#b-02--sync-palette-state-across-browser-tabs) | Bug | P2 | Confirmed | Sync palette state across browser tabs |
 | [B-03](#b-03--handle-canceled-native-color-picker-sessions) | Bug | P2 | Done | Handle canceled native color picker sessions |
 | [B-04](#b-04--cross-browser-audit-and-fixes) | Bug | P2 | Done | Cross-browser audit and fixes |
+| [B-05](#b-05--stacked-swatch-move-buttons-point-up-and-down) | Bug | P2 | Confirmed | Stacked swatch move buttons point up and down |
+| [B-06](#b-06--slightly-tighten-rounded-swatch-spacing) | Bug | P2 | Planned | Slightly tighten rounded swatch spacing |
 | [Q-01](#q-01--browser-based-layout-and-interaction-smoke-suite) | Quality | P2 | Planned | Browser-based layout and interaction smoke suite |
 | [Q-02](#q-02--centralized-versioned-storage-migrations) | Quality | P2 | Planned | Centralized versioned storage migrations |
 | [F-14](#f-14--pick-a-new-name-for-the-app) | Feature | P3 | Done | Pick a new name for the app |
 | [F-15](#f-15--unified-swatch-color-editor-ramp--picker) | Feature | P2 | Done | Unified swatch color editor (ramp + picker) |
 | [F-16](#f-16--coolors-style-image-picker-variants-and-color-locations) | Feature | P3 | Exploring | Coolors-style image picker variants and color locations |
 | [F-17](#f-17--apply-color-vision-filter-and-show-dual-swatch-values) | Feature | P2 | Planned | Apply color vision filter and show dual swatch values |
+| [F-18](#f-18--improve-palette-generation-aesthetic-quality) | Feature | P1 | Exploring | Improve palette generation aesthetic quality |
 | [Q-03](#q-03--publish-the-project-on-github) | Quality | P2 | Done | Publish the project on GitHub |
 | [Q-04](#q-04--set-up-github-pages-deployment) | Quality | P2 | Done | Set up GitHub Pages deployment |
 
@@ -298,6 +301,25 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 - **Dual swatch values:** While a simulation is active, show both the original hex and the altered/simulated hex in each swatch simultaneously (clear labels/visual hierarchy, readable contrast against the simulated background). Keep accessible names and copy actions unambiguous about which value is original vs altered; the simulation remains view-only until explicit Apply, and the color editor/ramp continue to use original values unless specified otherwise.
 - **Coverage:** Add tests for applying simulation colors (undo, durable history, URL/storage sync, harmony/mood, reset to Off), lock behavior, no-op handling, banner removal, and dual original/altered values across all vision modes and responsive layouts.
 
+### F-18 · Improve palette generation aesthetic quality
+
+**Priority:** P1 · **Status:** Exploring
+
+**Goal:** Investigate why generated palettes still feel less visually pleasing than palettes from [Coolors](https://coolors.co) and identify concrete generator changes that produce consistently attractive palettes without giving up lock anchoring, determinism, or variety.
+
+**Investigation plan**
+- **Build a review baseline:** generate seeded batches covering every harmony × mood and counts 2, 3, 5, 9, and 16 (including Auto harmony/mood), plus locked-color and add-color cases. Compare them side by side with representative Coolors palettes at the same counts and record specific failure patterns rather than relying on vague impressions (for example: muddy mid-tones, flat or uniformly high saturation, weak light/dark hierarchy, hues that are technically spaced but visually clash, weak accents, or Auto repeatedly choosing similar schemes).
+- **Audit the current tonal model first:** measure lightness spread/ordering, chroma distribution, adjacent ΔE_OK, contrast pairs, hue-family balance, and tone-role repetition in generated output. Determine which `toneDeck`/allocation/mood definitions create the least appealing patterns, especially for the default 5-color palette.
+- **Test aesthetic hypotheses with pure, seeded experiments:**
+  - stronger deliberate light↔dark structure and fewer mid-lightness colors, with clear dark/light anchors and accent roles;
+  - coordinated chroma rhythm (support colors vs one or two accents) instead of independent random chroma per swatch;
+  - hue composition and anchor selection that produce pleasing warm/cool balance and avoid visually harsh combinations while keeping all hue families available;
+  - candidate generation plus a pure scoring/filtering step (generate several deterministic candidates, reject poor spacing/contrast, rank by lightness spread, chroma rhythm, hue balance, contrast, and spacing, then pick one) versus improving the existing single-pass role decks;
+  - Auto harmony/mood selection and weights: favor reliably appealing schemes while preserving meaningful variety across repeated generations;
+  - refinements to 5-color role decks and defaults specifically, while keeping smaller/larger counts coherent and locks/add-color behavior anchored.
+- **Guard against overfitting:** keep successive generations diverse, keep explicit harmony/mood controls meaningful, and ensure the same review set shows improvement across moods and counts—not just one showcase palette. Report findings and a proposed generation model before a large rewrite.
+- **Constraints:** stay local/offline; do not copy Coolors palettes/assets or call external services at runtime; keep `generator.ts` pure with an injectable deterministic random source; preserve locks, all-locked no-op behavior, undo/history/URL/storage semantics, valid unique uppercase hex output, and existing harmony/mood labels. Update property tests for every harmony × mood across counts 2, 3, 5, 9, 16 and add-color, add tests for any scoring/metrics helpers, and document the revised color-theory model in `README.md`.
+
 ---
 
 ## Bug fixes and hardening
@@ -333,6 +355,22 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 - **Flows:** verified Space generate and Ctrl+Z undo, clipboard copy hex/link/step/full ramp with forced Clipboard API rejection and missing-API `execCommand` fallback, Harmony/Mood pickers (selection, Escape, outside click, viewport fit, post-selection Space guard), Insights copy report/Escape/focus, Adjustments preview/Apply/Undo, Preferences select/Cancel/Space guard, image extraction decode/Apply (PNG via file input), favorites save/download JSON/import, history restore + reload persistence (colors/locks), color vision banner/panel/Exit, pointer drag reorder with drop indicator, and touch `tap()` flows. All passed with zero console/page errors.
 - **Fixes:** none required in application code or CSS for the tested Linux engines; docs/browser-support notes and backlog updated.
 - **Known unverified limitations (not device-tested):** real Safari on macOS/iOS behavior including iOS Safari input auto-zoom with sub-16px fields, virtual-keyboard/`100dvh` viewport resizing, iOS clipboard permission prompts, iOS file download/share sheets, real touch drag/long-press interactions, safe-area/notch layout, and engine-specific font rasterization/backdrop rendering on Apple hardware; plus Firefox Android. Desktop Chromium/Firefox/Linux WebKit remain the verified baseline.
+
+### B-05 · Stacked swatch move buttons point up and down
+
+**Priority:** P2 · **Status:** Confirmed
+
+- **Current:** `ColorSwatch` always renders `ChevronLeft`/`ChevronRight` and labels its move buttons `Move color #RRGGBB left/right` (titles `Move left/right`), even when `Palette` is in `.palette--stacked` mobile/stacked-row layout, where the same `-1`/`+1` move buttons reorder swatches vertically.
+- **Expected:** In stacked rows the move buttons show up/down chevrons and use matching accessible names/titles (`Move color #RRGGBB up/down`, `Move up/down`); columns keep left/right chevrons and labels. The existing reorder handler already maps both ArrowLeft/ArrowUp to `-1` and ArrowRight/ArrowDown to `+1`, so no behavior or state changes are needed.
+- **Implementation notes:** Pass the stacked orientation (or equivalent) from `Palette` into `ColorSwatch`; keep disabled first/last states, stable `key={swatch.id}` focus retention, drag handle behavior, and `aria-keyshortcuts` coherent. Update reorder tests and docs that assert `Move color ... left/right` names, and verify at stacked breakpoints (stage ≤640px or dense columns) via mouse/keyboard.
+
+### B-06 · Slightly tighten rounded swatch spacing
+
+**Priority:** P2 · **Status:** Planned
+
+- **Current:** Rounded-card mode uses `.palette { padding: 6px; gap: 6px }` (and `PALETTE_GAP = 6` in `Palette.tsx` for drop-indicator positioning); the user finds the spacing slightly too wide.
+- **Expected:** Reduce the outer palette padding and inter-swatch gutter modestly for rounded cards—try 4px (or 5px if visual review shows 4px is too tight)—while keeping the 14px card radius, dense-layout readability, touch targets, and all action/hex/name layout behavior. Edge-to-edge bars mode must remain unchanged (`padding: 0`, `gap: 0`, square corners).
+- **Implementation notes:** Keep CSS and JS drag geometry in sync (`.palette` padding/gap, `PALETTE_GAP`, rounded vs bar edge inset and indicator inset/line sizes); derive them from one shared value or CSS custom property where practical. Update `AppReorder` drop-indicator tests, README/AGENTS gutter descriptions (currently “6px”), and verify columns + stacked rows at 320–1440px, 16-color dense columns, and rounded/bars toggle; no palette state, persistence, or undo changes.
 
 ---
 
