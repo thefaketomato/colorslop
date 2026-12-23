@@ -2,6 +2,12 @@
 
 Colorslop is a client-only React 19 + Vite 8 + TypeScript 7 palette generator. No backend, API, router, or CSS framework; runtime stays offline (bundled fonts, `lucide-react` icons).
 
+## Git workflow
+
+- Commit each completed change locally, but **do not push** to GitHub, trigger remote workflows, or modify remote repository/Pages settings unless the user explicitly asks for that push or remote change on that occasion. Explicit permission is not standing permission for later tasks.
+- After local work, leave the working tree clean with the new commit(s) unpushed and report that they are ahead of `origin/main`.
+- When explicitly asked to push, push `main` to `origin`, confirm the `Deploy to GitHub Pages` workflow succeeds, and verify the live site for deployment-affecting changes.
+
 ## Commands
 
 - `npm run dev` — Vite dev server; `npm run preview` serves `dist/`.
