@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
-import { PALETTE_LIMITS } from '../config'
+import { HISTORY_STORAGE_KEY, PALETTE_LIMITS, STORAGE_KEY } from '../config'
 import { adjustSwatches, type AdjustmentOffsets } from '../lib/adjustments'
 import {
   isChromaticHex,
@@ -31,8 +31,19 @@ import {
   normalizePreferences,
   type GenerationPreferences,
 } from '../lib/preferences'
-import { arrangeExtraction, createInitialState, paletteReducer, settingsEqual } from '../lib/paletteState'
-import { readStoredPalette, saveStoredPalette } from '../lib/storage'
+import { isRelevantStorageEvent } from '../lib/persistence'
+import {
+  arrangeExtraction,
+  createInitialState,
+  paletteReducer,
+  settingsEqual,
+  type Swatch,
+} from '../lib/paletteState'
+import {
+  readStoredPalette,
+  saveStoredPalette,
+  type PaletteSnapshot,
+} from '../lib/storage'
 import {
   parseAnchorParam,
   parsePaletteParams,
@@ -42,6 +53,63 @@ import {
 
 /** Outcome of choosing a harmony or mood from a picker. */
 export type SettingsApplyResult = 'unchanged' | 'locked' | 'regenerated'
+
+function paletteSnapshotFromState(
+  swatches: readonly Swatch[],
+  settings: PaletteSettings,
+  anchorIndex: number | null,
+): PaletteSnapshot {
+  return {
+    colors: swatches.map((swatch) => swatch.hex),
+    locked: swatches.map((swatch) => swatch.locked),
+    harmony: settings.harmony,
+    mood: settings.mood,
+    anchorIndex,
+  }
+}
+
+function paletteSnapshotsEqual(first: PaletteSnapshot, second: PaletteSnapshot): boolean {
+  return (
+    first.harmony === second.harmony &&
+    first.mood === second.mood &&
+    first.anchorIndex === second.anchorIndex &&
+    first.colors.length === second.colors.length &&
+    first.colors.every(
+      (hex, index) =>
+        hex === second.colors[index] && first.locked[index] === second.locked[index],
+    )
+  )
+}
+
+function paletteStateMatchesSnapshot(
+  swatches: readonly Swatch[],
+  settings: PaletteSettings,
+  anchorIndex: number | null,
+  snapshot: PaletteSnapshot,
+): boolean {
+  return paletteSnapshotsEqual(
+    paletteSnapshotFromState(swatches, settings, anchorIndex),
+    snapshot,
+  )
+}
+
+function historyListsEqual(
+  first: readonly PaletteHistoryRecord[],
+  second: readonly PaletteHistoryRecord[],
+): boolean {
+  if (first.length !== second.length) return false
+  return first.every((entry, index) => {
+    const other = second[index]
+    return (
+      entry.id === other.id &&
+      entry.harmony === other.harmony &&
+      entry.mood === other.mood &&
+      entry.createdAt === other.createdAt &&
+      entry.colors.length === other.colors.length &&
+      entry.colors.every((hex, colorIndex) => hex === other.colors[colorIndex])
+    )
+  })
+}
 
 function readInitialState(preferences: GenerationPreferences) {
   if (typeof window === 'undefined') {
@@ -73,23 +141,67 @@ export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFEREN
   }, [swatches, settings, anchorIndex])
 
   // Keep the URL and local storage in sync with every palette/settings change.
+  // Skip storage writes when the persisted snapshot already matches (e.g. after
+  // adopting a storage event from another tab or reloading matching state).
   useEffect(() => {
-    const colors = swatches.map((swatch) => swatch.hex)
-    const locked = swatches.map((swatch) => swatch.locked)
-    syncPaletteToUrl(colors, settings, anchorIndex)
-    saveStoredPalette({
-      colors,
-      locked,
-      harmony: settings.harmony,
-      mood: settings.mood,
-      anchorIndex,
-    })
+    const snapshot = paletteSnapshotFromState(swatches, settings, anchorIndex)
+    syncPaletteToUrl(snapshot.colors, settings, anchorIndex)
+    const stored = readStoredPalette()
+    if (!stored || !paletteSnapshotsEqual(stored, snapshot)) {
+      saveStoredPalette(snapshot)
+    }
   }, [swatches, settings, anchorIndex])
 
-  // Persist durable palette history separately from the in-memory undo stack.
+  // Persist durable palette history separately from the in-memory undo stack,
+  // avoiding redundant writes after a history storage-event sync.
   useEffect(() => {
-    saveStoredHistory(paletteHistory)
+    const stored = readStoredHistory()
+    if (!historyListsEqual(stored, paletteHistory)) {
+      saveStoredHistory(paletteHistory)
+    }
   }, [paletteHistory])
+
+  // Reconcile palette and durable history changes made by other tabs. External
+  // updates replace committed state without creating local undo/history
+  // entries; the persistence effect above skips writing identical data back.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const handleStorage = (event: StorageEvent) => {
+      if (!isRelevantStorageEvent(event, [STORAGE_KEY, HISTORY_STORAGE_KEY])) return
+
+      if (event.key === STORAGE_KEY || event.key === null) {
+        const snapshot = readStoredPalette()
+        if (snapshot) {
+          const latest = latestRef.current
+          if (
+            !paletteStateMatchesSnapshot(
+              latest.swatches,
+              latest.settings,
+              latest.anchorIndex,
+              snapshot,
+            )
+          ) {
+            dispatch({
+              type: 'syncFromStorage',
+              colors: snapshot.colors,
+              locked: snapshot.locked,
+              settings: { harmony: snapshot.harmony, mood: snapshot.mood },
+              anchorIndex: snapshot.anchorIndex,
+            })
+          }
+        }
+      }
+
+      if (event.key === HISTORY_STORAGE_KEY || event.key === null) {
+        const nextHistory = readStoredHistory()
+        setPaletteHistory((current) =>
+          historyListsEqual(current, nextHistory) ? current : nextHistory,
+        )
+      }
+    }
+    window.addEventListener('storage', handleStorage)
+    return () => window.removeEventListener('storage', handleStorage)
+  }, [])
 
   const recordHistory = useCallback(
     (colors: readonly string[], paletteSettings: PaletteSettings) => {

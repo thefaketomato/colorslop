@@ -51,6 +51,16 @@ export function storageKey(name: string, version: number): string {
   return `colorslop.${name}.v${version}`
 }
 
+/** Whether a `storage` event belongs to one of the watched localStorage keys. */
+export function isRelevantStorageEvent(
+  event: StorageEvent,
+  keys: readonly string[],
+  storage: StorageLike | null = defaultStorage(),
+): boolean {
+  if (event.storageArea && storage && event.storageArea !== storage) return false
+  return event.key === null || keys.includes(event.key)
+}
+
 function isRecord(value: unknown): value is StoreFields {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

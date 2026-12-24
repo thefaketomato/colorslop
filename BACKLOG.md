@@ -40,7 +40,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [F-12](#f-12--keyboard-shortcuts-help-overlay) | Feature | P3 | Exploring | Keyboard shortcuts help overlay |
 | [F-13](#f-13--choose-the-harmony-anchor) | Feature | P3 | Done | Choose the harmony anchor |
 | [B-01](#b-01--restore-keyboard-focus-after-removing-a-swatch) | Bug | P1 | Done | Restore keyboard focus after removing a swatch |
-| [B-02](#b-02--sync-palette-state-across-browser-tabs) | Bug | P2 | Confirmed | Sync palette state across browser tabs |
+| [B-02](#b-02--sync-palette-state-across-browser-tabs) | Bug | P2 | Done | Sync palette state across browser tabs |
 | [B-03](#b-03--handle-canceled-native-color-picker-sessions) | Bug | P2 | Done | Handle canceled native color picker sessions |
 | [B-04](#b-04--cross-browser-audit-and-fixes) | Bug | P2 | Done | Cross-browser audit and fixes |
 | [B-05](#b-05--stacked-swatch-move-buttons-point-up-and-down) | Bug | P2 | Done | Stacked swatch move buttons point up and down |
@@ -335,10 +335,14 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### B-02 · Sync palette state across browser tabs
 
-**Priority:** P2 · **Status:** Confirmed
+**Priority:** P2 · **Status:** Done (2026-12-23)
 
-- **Current:** `usePalette` reads `localStorage` only at startup. Another open tab keeps stale state and can overwrite newer storage/URL state on its next action.
-- **Expected:** Listen for `storage` events on the palette (and future history/favorites) keys, reconcile safely without update loops, and avoid spurious dirty writes. Alternatively detect conflicts and prompt before overwriting. Test with simulated storage events.
+**Delivered**
+- **Storage-event listeners:** `usePalette` subscribes to `window` `storage` events for `colorslop.palette.v1` and `colorslop.history.v1`; `useFavorites` subscribes for `colorslop.favorites.v1`. Shared `isRelevantStorageEvent` in `persistence.ts` rejects events from other storage areas, unrelated keys, and allows clear events where applicable. History/favorites listeners compare incoming content with current state and return the same reference when equal; palette listener ignores missing/corrupt snapshots.
+- **Palette reconciliation:** new reducer action `syncFromStorage` validates colors/locks/settings/anchor, adopts the external snapshot (including locks and raw explicit anchor), preserves existing swatch IDs by index with fresh IDs only for appended colors, clears local `undo`/`redo` stacks so stale local history cannot overwrite another tab, and records no durable history. The receiving tab’s normal persistence effect updates its URL via `replaceState`.
+- **Loop/redundant-write prevention:** palette/history/favorites persistence effects compare the domain state against the current stored snapshot and skip `save*` when already equal, so storage events adopted from another tab are not echoed back; storage-event listeners likewise no-op for unchanged data. Initial mount also avoids rewriting matching saved data while still persisting URL-only palettes.
+- **Library sync:** external history/favorites updates refresh their open sidebars live without touching the active palette, URL, undo, or history recording. Preferences remain local-only (not part of this item).
+- **Tests/docs:** new `AppCrossTab.test.tsx` simulates `StorageEvent` updates for palette adoption + lock/settings/anchor + URL sync + cleared undo/redo + no write-back, ignores duplicate/unrelated/malformed/sessionStorage events, and verifies live history/favorites sidebar updates without write-back; `paletteState.test.ts` covers `syncFromStorage` validation/ID preservation/stack clearing. README/AGENTS updated and B-02 marked done.
 
 ### B-03 · Handle canceled native color picker sessions
 

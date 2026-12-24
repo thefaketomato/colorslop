@@ -141,6 +141,13 @@ export type PaletteAction =
   | { type: 'applyExtraction'; extracted: string[]; targetCount: number }
   | { type: 'setColor'; id: string; hex: string }
   | { type: 'applyColors'; colors: string[] }
+  | {
+      type: 'syncFromStorage'
+      colors: string[]
+      locked: boolean[]
+      settings: PaletteSettings
+      anchorIndex: number | null
+    }
   | { type: 'restoreHistory'; colors: string[]; settings: PaletteSettings; anchorIndex?: number | null }
   | { type: 'toggleLock'; id: string }
   | { type: 'addColor'; hex: string }
@@ -411,6 +418,58 @@ export function paletteReducer(state: PaletteState, action: PaletteAction): Pale
       if (!changed) return state
 
       return { ...state, swatches, ...withSnapshot(state) }
+    }
+
+    case 'syncFromStorage': {
+      if (
+        action.colors.length < PALETTE_LIMITS.min ||
+        action.colors.length > PALETTE_LIMITS.max ||
+        !isHarmonyMode(action.settings.harmony) ||
+        !isMoodMode(action.settings.mood) ||
+        action.locked.length !== action.colors.length ||
+        !action.locked.every((locked) => typeof locked === 'boolean')
+      ) {
+        return state
+      }
+
+      const colors: string[] = []
+      for (const rawHex of action.colors) {
+        const hex = normalizeHex(rawHex)
+        if (!hex) return state
+        colors.push(hex)
+      }
+      const locked = action.locked.map((value) => value === true)
+      const anchorIndex = isValidAnchorIndex(action.anchorIndex, colors.length)
+        ? action.anchorIndex
+        : null
+      const settings = { ...action.settings }
+
+      const unchanged =
+        colors.length === state.swatches.length &&
+        colors.every(
+          (hex, index) =>
+            hex === state.swatches[index].hex &&
+            locked[index] === state.swatches[index].locked,
+        ) &&
+        settingsEqual(state.settings, settings) &&
+        state.anchorIndex === anchorIndex
+      if (unchanged) return state
+
+      // External sync replaces committed palette state and resets local undo/
+      // redo stacks so stale local history cannot overwrite another tab's work.
+      const swatches = colors.map((hex, index) => {
+        const existing = state.swatches[index]
+        if (!existing) return newSwatch(hex, locked[index])
+        if (existing.hex === hex && existing.locked === locked[index]) return existing
+        return { ...existing, hex, locked: locked[index] }
+      })
+      return {
+        swatches,
+        settings,
+        anchorIndex,
+        history: [],
+        future: [],
+      }
     }
 
     case 'restoreHistory': {

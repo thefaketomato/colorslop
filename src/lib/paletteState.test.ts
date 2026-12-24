@@ -748,6 +748,65 @@ describe('paletteReducer harmony anchor', () => {
   })
 })
 
+describe('paletteReducer syncFromStorage', () => {
+  it('replaces palette state, preserves IDs by position, and clears undo/redo', () => {
+    let state = anchoredState(fixedSwatches(['#111111', '#222222', '#333333']), null)
+    state = paletteReducer(state, {
+      type: 'generate',
+      candidates: ['#AAAAAA', '#BBBBBB', '#CCCCCC'],
+    })
+    state = paletteReducer(state, {
+      type: 'generate',
+      candidates: ['#DDDDDD', '#EEEEEE', '#FFFFFF'],
+    })
+    state = paletteReducer(state, { type: 'undo' })
+    expect(state.history).toHaveLength(1)
+    expect(state.future).toHaveLength(1)
+    const previousIds = state.swatches.map((swatch) => swatch.id)
+
+    const syncAction = {
+      type: 'syncFromStorage' as const,
+      colors: ['#112233', '#445566', '#778899', '#ABCDEF'],
+      locked: [true, false, true, false],
+      settings: { harmony: 'triadic' as const, mood: 'moody' as const },
+      anchorIndex: 2,
+    }
+    const next = paletteReducer(state, syncAction)
+    expect(next.swatches.map((swatch) => swatch.hex)).toEqual(syncAction.colors)
+    expect(next.swatches.map((swatch) => swatch.locked)).toEqual(syncAction.locked)
+    expect(next.swatches.slice(0, 3).map((swatch) => swatch.id)).toEqual(previousIds)
+    expect(previousIds).not.toContain(next.swatches[3].id)
+    expect(next.settings).toEqual(syncAction.settings)
+    expect(next.anchorIndex).toBe(2)
+    expect(next.history).toEqual([])
+    expect(next.future).toEqual([])
+
+    expect(paletteReducer(next, syncAction)).toBe(next)
+  })
+
+  it('ignores invalid external snapshots', () => {
+    const state = anchoredState(fixedSwatches(['#111111', '#222222']), null)
+    const base = {
+      type: 'syncFromStorage' as const,
+      colors: ['#112233', '#445566'],
+      locked: [false, false],
+      settings: { harmony: 'auto' as const, mood: 'auto' as const },
+      anchorIndex: null,
+    }
+    const invalidActions = [
+      { ...base, colors: ['#112233'] },
+      { ...base, colors: ['#112233', 'nope'] },
+      { ...base, locked: [false] },
+      { ...base, locked: [false, 'yes'] as unknown as boolean[] },
+      { ...base, settings: { harmony: 'triad' as unknown as 'auto', mood: 'auto' as const } },
+      { ...base, settings: { harmony: 'auto' as const, mood: 'pastel' as unknown as 'auto' } },
+    ]
+    for (const action of invalidActions) {
+      expect(paletteReducer(state, action)).toBe(state)
+    }
+  })
+})
+
 describe('arrangeExtraction', () => {
   const current = [
     { hex: '#111111', locked: false },
