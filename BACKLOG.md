@@ -45,7 +45,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [B-04](#b-04--cross-browser-audit-and-fixes) | Bug | P2 | Done | Cross-browser audit and fixes |
 | [B-05](#b-05--stacked-swatch-move-buttons-point-up-and-down) | Bug | P2 | Done | Stacked swatch move buttons point up and down |
 | [B-06](#b-06--slightly-tighten-rounded-swatch-spacing) | Bug | P2 | Done | Slightly tighten rounded swatch spacing |
-| [Q-01](#q-01--browser-based-layout-and-interaction-smoke-suite) | Quality | P2 | Planned | Browser-based layout and interaction smoke suite |
+| [Q-01](#q-01--browser-based-layout-and-interaction-smoke-suite) | Quality | P3 | Exploring | Browser-based layout and interaction smoke suite |
 | [Q-02](#q-02--centralized-versioned-storage-migrations) | Quality | P2 | Done | Centralized versioned storage migrations |
 | [F-14](#f-14--pick-a-new-name-for-the-app) | Feature | P3 | Done | Pick a new name for the app |
 | [F-15](#f-15--unified-swatch-color-editor-ramp--picker) | Feature | P2 | Done | Unified swatch color editor (ramp + picker) |
@@ -388,7 +388,9 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### Q-01 · Browser-based layout and interaction smoke suite
 
-**Priority:** P2 · **Status:** Planned
+**Priority:** P3 · **Status:** Exploring
+
+_Deferred (2026-12-23): manual browser checks remain sufficient for now; revisit if layout regressions become a recurring problem._
 
 - Add a browser test tool (e.g. Playwright as a dev dependency, with an optional script kept out of the default `npm test`) covering:
   - No toolbar overlap/overflow at 320, 360, 430/431, 560/561, 900/901, 980, 1024, 1440px.
