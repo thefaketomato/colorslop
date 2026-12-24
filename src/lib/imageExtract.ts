@@ -45,6 +45,44 @@ export interface ExtractedPalette {
   clusterCount: number
 }
 
+/** Number of variation positions exposed by the image picker slider. */
+export const IMAGE_VARIATION_COUNT = 40
+/** Maximum number of distinct image colors kept in the variant pool. */
+export const IMAGE_COLOR_POOL_SIZE = 20
+const VARIATION_WEIGHT_EXPONENT = 0.5
+const VARIATION_SEED_STEP = 0x9e3779b1
+
+export interface ImageColorPoolEntry {
+  hex: string
+  weight: number
+}
+
+export interface ImageColorVariants {
+  /** Distinct image colors sorted by dominance (used for tonal fallback). */
+  pool: ImageColorPoolEntry[]
+  /** Full color orderings per variation; variation 0 is dominance order. */
+  variants: string[][]
+}
+
+export interface BuildImageVariantsOptions {
+  /** Maximum distinct colors in the pool (default 20). */
+  poolSize?: number
+  /** Number of variation sequences to precompute (default 40). */
+  variantCount?: number
+  /** Pixels with alpha below this value are ignored (0–255, default 128). */
+  alphaThreshold?: number
+  /** Upper bound on sampled pixels for clustering (default 24,000). */
+  maxSamples?: number
+  /** Injectable RNG for the pool extraction; defaults to the deterministic seed. */
+  random?: RandomSource
+}
+
+export interface ImageVariantPalette {
+  colors: string[]
+  synthesizedCount: number
+  clusterCount: number
+}
+
 interface WeightedSample extends OklabColor {
   weight: number
 }
@@ -327,6 +365,117 @@ function synthesizeTonalVariants(
   }
 
   return added
+}
+
+/**
+ * Extracts a fixed pool of up to 20 distinct image colors in OKLab and
+ * precomputes deterministic variation sequences. Variation 0 is dominance
+ * ordered; the remaining variations are seeded weighted shuffles so they can
+ * choose different subsets and orders while still favoring prevalent colors.
+ */
+export function buildImageColorVariants(
+  pixels: ArrayLike<number>,
+  width: number,
+  height: number,
+  options: BuildImageVariantsOptions = {},
+): ImageColorVariants {
+  const poolSize = clamp(
+    Math.floor(Number.isFinite(options.poolSize) ? (options.poolSize as number) : IMAGE_COLOR_POOL_SIZE),
+    1,
+    32,
+  )
+  const variantCount = clamp(
+    Math.floor(
+      Number.isFinite(options.variantCount)
+        ? (options.variantCount as number)
+        : IMAGE_VARIATION_COUNT,
+    ),
+    1,
+    100,
+  )
+  const alphaThreshold = clamp(
+    Math.floor(options.alphaThreshold ?? DEFAULT_ALPHA_THRESHOLD),
+    0,
+    255,
+  )
+  const maxSamples = Math.max(
+    1,
+    Math.floor(Number.isFinite(options.maxSamples) ? (options.maxSamples as number) : DEFAULT_MAX_SAMPLES),
+  )
+  const samples = samplePixels(pixels, width, height, alphaThreshold, maxSamples)
+  if (samples.length === 0) {
+    throw new ImageExtractionError('no-visible-pixels', 'This image has no visible pixels.')
+  }
+
+  const random = options.random ?? createSeededRandom()
+  const clusters = runKMeans(samples, poolSize, random)
+  const byHex = new Map<string, { hex: string; weight: number }>()
+  for (const cluster of clusters) {
+    const hex = oklabToHex(cluster.centroid)
+    const existing = byHex.get(hex)
+    if (existing) existing.weight += cluster.weight
+    else byHex.set(hex, { hex, weight: cluster.weight })
+  }
+  const pool = sortByDominance(Array.from(byHex.values())).slice(0, poolSize)
+  const variants: string[][] = [pool.map((entry) => entry.hex)]
+
+  for (let variation = 1; variation < variantCount; variation += 1) {
+    const variantRandom = createSeededRandom(
+      (DEFAULT_SEED + variation * VARIATION_SEED_STEP) >>> 0,
+    )
+    const remaining = pool.map((entry) => ({ ...entry }))
+    const order: string[] = []
+    while (remaining.length > 0) {
+      const weights = remaining.map((entry) =>
+        Math.pow(Math.max(entry.weight, EPSILON), VARIATION_WEIGHT_EXPONENT),
+      )
+      const pickedIndex = pickWeightedIndex(weights, variantRandom)
+      const [picked] = remaining.splice(pickedIndex, 1)
+      order.push(picked.hex)
+    }
+    variants.push(order)
+  }
+
+  return { pool, variants }
+}
+
+/**
+ * Returns the prefix of a variation sequence needed for `count` image colors.
+ * When the image has fewer pool colors than requested, deterministic OKLCH
+ * tonal variations are appended after the image-derived colors.
+ */
+export function getVariantPalette(
+  model: ImageColorVariants,
+  variationIndex: number,
+  count: number,
+): ImageVariantPalette {
+  if (!model.variants.length) {
+    return { colors: [], synthesizedCount: 0, clusterCount: 0 }
+  }
+  const requested = clamp(
+    Math.round(Number.isFinite(count) ? count : 1),
+    1,
+    PALETTE_LIMITS.max,
+  )
+  const safeIndex = clamp(
+    Math.floor(Number.isFinite(variationIndex) ? variationIndex : 0),
+    0,
+    model.variants.length - 1,
+  )
+  const sequence = model.variants[safeIndex] ?? []
+  const actualCount = Math.min(requested, sequence.length)
+  const colors = sequence.slice(0, actualCount)
+  const needed = requested - actualCount
+  if (needed <= 0) {
+    return { colors, synthesizedCount: 0, clusterCount: actualCount }
+  }
+  const synthesized = synthesizeTonalVariants(model.pool, needed)
+  const finalColors = [...colors, ...synthesized].slice(0, requested)
+  return {
+    colors: finalColors,
+    synthesizedCount: finalColors.length - actualCount,
+    clusterCount: actualCount,
+  }
 }
 
 /**

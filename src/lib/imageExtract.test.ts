@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  IMAGE_VARIATION_COUNT,
   ImageExtractionError,
+  buildImageColorVariants,
   createSeededRandom,
   extractPaletteFromRgba,
+  getVariantPalette,
 } from './imageExtract'
 
 const HEX = /^#[0-9A-F]{6}$/
@@ -182,5 +185,107 @@ describe('extractPaletteFromRgba', () => {
     expect(() => extractPaletteFromRgba(pixels.subarray(0, 4), 3, 1, { count: 2 })).toThrow(
       ImageExtractionError,
     )
+  })
+})
+
+describe('buildImageColorVariants / getVariantPalette', () => {
+  it('builds a dominance-ordered pool and 40 deterministic variant permutations', () => {
+    const pixels = toRgba([RED, RED, RED, GREEN, GREEN, BLUE])
+    const model = buildImageColorVariants(pixels, 6, 1)
+
+    expect(model.pool.map((entry) => entry.hex)).toEqual(['#FF0000', '#00FF00', '#0000FF'])
+    expect(model.variants).toHaveLength(IMAGE_VARIATION_COUNT)
+    expect(model.variants[0]).toEqual(['#FF0000', '#00FF00', '#0000FF'])
+    for (const variant of model.variants) {
+      expect([...variant].sort()).toEqual(['#0000FF', '#00FF00', '#FF0000'])
+    }
+    expect(new Set(model.variants.map((variant) => variant.join(','))).size).toBeGreaterThan(1)
+    expect(buildImageColorVariants(pixels, 6, 1)).toEqual(model)
+  })
+
+  it('changes subsets/orders across variations for a multi-color image', () => {
+    const palette: Pixel[] = [
+      [255, 0, 0],
+      [255, 128, 0],
+      [255, 255, 0],
+      [0, 255, 0],
+      [0, 255, 255],
+      [0, 0, 255],
+      [128, 0, 255],
+      [255, 0, 128],
+    ]
+    const pixels = toRgba(palette)
+    const model = buildImageColorVariants(pixels, palette.length, 1)
+    expect(model.pool).toHaveLength(8)
+    const prefixes = new Set(model.variants.map((variant) => variant.slice(0, 3).join(',')))
+    expect(prefixes.size).toBeGreaterThan(1)
+    expect(model.variants.some((variant) => variant[0] !== model.pool[0].hex)).toBe(true)
+    expect(getVariantPalette(model, 0, 3).colors).toEqual(
+      model.pool.slice(0, 3).map((entry) => entry.hex),
+    )
+    expect(getVariantPalette(model, 1, 3).colors).toEqual(model.variants[1].slice(0, 3))
+  })
+
+  it('uses prefixes for growing counts and appends deterministic tonal fill beyond the pool', () => {
+    const pixels = toRgba([RED, RED, RED, GREEN, GREEN, BLUE])
+    const model = buildImageColorVariants(pixels, 6, 1)
+
+    for (let index = 0; index < model.variants.length; index += 1) {
+      const two = getVariantPalette(model, index, 2)
+      const four = getVariantPalette(model, index, 4)
+      expect(two.colors).toEqual(model.variants[index].slice(0, 2))
+      expect(two.synthesizedCount).toBe(0)
+      expect(four.colors.slice(0, 3)).toEqual(model.variants[index].slice(0, 3))
+      expect(four.colors).toHaveLength(4)
+      expect(new Set(four.colors).size).toBe(4)
+      expect(four.clusterCount).toBe(3)
+      expect(four.synthesizedCount).toBe(1)
+    }
+  })
+
+  it('reorders a low-color image and synthesizes up to 16 unique colors', () => {
+    const pixels = toRgba([RED, RED, GREEN])
+    const model = buildImageColorVariants(pixels, 3, 1)
+    expect(model.pool.map((entry) => entry.hex)).toEqual(['#FF0000', '#00FF00'])
+    expect(model.variants.some((variant) => variant[0] === '#00FF00')).toBe(true)
+    for (let count = 1; count <= 16; count += 1) {
+      for (const index of [0, 1, 2, 39]) {
+        const result = getVariantPalette(model, index, count)
+        expect(result.colors).toHaveLength(count)
+        expect(new Set(result.colors).size).toBe(count)
+        for (const hex of result.colors) expect(hex).toMatch(HEX)
+      }
+    }
+
+    const solidImage = solid(3, 3, [51, 102, 204, 255])
+    const solidModel = buildImageColorVariants(solidImage.pixels, 3, 3)
+    expect(solidModel.pool.map((entry) => entry.hex)).toEqual(['#3366CC'])
+    expect(solidModel.variants).toHaveLength(IMAGE_VARIATION_COUNT)
+    const filled = getVariantPalette(solidModel, 5, 6)
+    expect(filled.colors[0]).toBe('#3366CC')
+    expect(filled.colors).toHaveLength(6)
+    expect(new Set(filled.colors).size).toBe(6)
+    expect(filled.synthesizedCount).toBe(5)
+    expect(filled.clusterCount).toBe(1)
+  })
+
+  it('validates input, ignores transparency, and honors options', () => {
+    expect(() => buildImageColorVariants(new Uint8ClampedArray(4), 1, 1)).toThrow(
+      ImageExtractionError,
+    )
+    const transparent = toRgba([
+      [255, 0, 0, 0],
+      [0, 0, 255, 60],
+    ])
+    expect(() => buildImageColorVariants(transparent, 2, 1)).toThrow(ImageExtractionError)
+    const withThreshold = buildImageColorVariants(transparent, 2, 1, {
+      alphaThreshold: 50,
+      variantCount: 4,
+      poolSize: 2,
+    })
+    expect(withThreshold.variants).toHaveLength(4)
+    expect(withThreshold.pool.map((entry) => entry.hex)).toEqual(['#0000FF'])
+    expect(getVariantPalette(withThreshold, 0, 99).colors).toHaveLength(16)
+    expect(getVariantPalette(withThreshold, 0, 0).colors).toHaveLength(1)
   })
 })

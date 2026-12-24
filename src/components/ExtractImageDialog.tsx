@@ -5,16 +5,39 @@ import type {
   CSSProperties,
   DragEvent as ReactDragEvent,
   MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
   SyntheticEvent,
 } from 'react'
-import { Check, CircleAlert, Copy, ImagePlus, Lock, Minus, Plus, RefreshCw, X } from 'lucide-react'
+import {
+  Check,
+  CircleAlert,
+  Copy,
+  ImagePlus,
+  Lock,
+  Minus,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  X,
+} from 'lucide-react'
 import { PALETTE_LIMITS } from '../config'
 import { useTransientFlag } from '../hooks/useTransientFlag'
 import { copyText } from '../lib/clipboard'
 import { readableInk } from '../lib/color'
 import { ImageDecodeError, decodeImageFile } from '../lib/imageDecode'
-import { ImageExtractionError, extractPaletteFromRgba } from '../lib/imageExtract'
-import type { ExtractedPalette } from '../lib/imageExtract'
+import {
+  IMAGE_VARIATION_COUNT,
+  ImageExtractionError,
+  buildImageColorVariants,
+  getVariantPalette,
+} from '../lib/imageExtract'
+import type { ImageColorVariants } from '../lib/imageExtract'
+import {
+  findColorLocations,
+  normalizeImagePoint,
+  sampleImagePixel,
+  type ImagePoint,
+} from '../lib/imagePicker'
 import {
   IMAGE_ACCEPT_ATTR,
   MAX_IMAGE_FILE_BYTES,
@@ -43,14 +66,29 @@ interface CachedPixels {
 
 type DialogStatus = 'empty' | 'loading' | 'ready'
 
-type ExtractionComputation =
-  | { palette: ExtractedPalette; error: null }
-  | { palette: null; error: string }
+type VariantComputation =
+  | { model: ImageColorVariants; error: null }
+  | { model: null; error: string }
   | null
 
 type ChipStyle = CSSProperties & {
   '--swatch': string
   '--ink': string
+}
+
+type MarkerStyle = CSSProperties & {
+  '--marker': string
+  '--marker-ink': string
+}
+
+interface ManualColorEdit {
+  hex: string
+  location: ImagePoint
+}
+
+interface ArrangedSlotWithIndex extends ExtractedSlot {
+  /** Index in the extracted image-color draft, or null for locked swatches. */
+  extractedIndex: number | null
 }
 
 const EMPTY_COLORS: string[] = []
@@ -64,14 +102,30 @@ function clamp(value: number, min: number, max: number): number {
 interface PreviewColorChipProps {
   hex: string
   locked: boolean
+  extractedIndex: number | null
+  isActive: boolean
+  isHighlighted: boolean
+  onActivate: () => void
+  onHighlight: (active: boolean) => void
   onCopied: (hex: string, ok: boolean) => void
 }
 
-function PreviewColorChip({ hex, locked, onCopied }: PreviewColorChipProps) {
+function PreviewColorChip({
+  hex,
+  locked,
+  extractedIndex,
+  isActive,
+  isHighlighted,
+  onActivate,
+  onHighlight,
+  onCopied,
+}: PreviewColorChipProps) {
   const [copied, flashCopied] = useTransientFlag(1400)
   const style: ChipStyle = { '--swatch': hex, '--ink': readableInk(hex) }
+  const isImageColor = extractedIndex !== null && !locked
 
   const handleCopy = async () => {
+    if (isImageColor) onActivate()
     const ok = await copyText(hex)
     if (ok) flashCopied()
     onCopied(hex, ok)
@@ -80,9 +134,23 @@ function PreviewColorChip({ hex, locked, onCopied }: PreviewColorChipProps) {
   return (
     <button
       type="button"
-      className={`extract-chip${locked ? ' extract-chip--locked' : ''}${copied ? ' is-copied' : ''}`}
+      className={`extract-chip${locked ? ' extract-chip--locked' : ''}${isImageColor && isActive ? ' is-active' : ''}${isImageColor && isHighlighted ? ' is-highlighted' : ''}${copied ? ' is-copied' : ''}`}
       style={style}
       onClick={handleCopy}
+      onFocus={() => {
+        if (!isImageColor) return
+        onActivate()
+        onHighlight(true)
+      }}
+      onBlur={() => {
+        if (isImageColor) onHighlight(false)
+      }}
+      onPointerEnter={() => {
+        if (isImageColor) onHighlight(true)
+      }}
+      onPointerLeave={() => {
+        if (isImageColor) onHighlight(false)
+      }}
       aria-label={`Copy ${hex}${locked ? ' (locked color)' : ''}`}
       title={`Copy ${hex}`}
     >
@@ -113,10 +181,14 @@ export function ExtractImageDialog({
   const titleId = `${baseId}-title`
   const descriptionId = `${baseId}-description`
   const sizeLabelId = `${baseId}-size-label`
+  const variationId = `${baseId}-variation`
 
   const dialogRef = useRef<HTMLDialogElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const thumbUrlRef = useRef<string | null>(null)
+  const previewRef = useRef<HTMLDivElement>(null)
+  const markerDragRef = useRef<{ index: number; pointerId: number } | null>(null)
+  const previewDragRef = useRef<number | null>(null)
   const jobRef = useRef(0)
   const dragDepthRef = useRef(0)
 
@@ -137,47 +209,91 @@ export function ExtractImageDialog({
   const [pixels, setPixels] = useState<CachedPixels | null>(null)
   const [isDragging, setIsDragging] = useState(false)
   const [copyAnnouncement, setCopyAnnouncement] = useState('')
+  const [variationIndex, setVariationIndex] = useState(0)
+  const [manualEdits, setManualEdits] = useState<Record<number, ManualColorEdit>>({})
+  const [activeIndex, setActiveIndex] = useState(0)
+  const [highlightedIndex, setHighlightedIndex] = useState<number | null>(null)
 
   const extractedNeeded = targetCount - lockedCount
 
-  const extraction = useMemo<ExtractionComputation>(() => {
-    if (!pixels || extractedNeeded < 1) return null
+  const variantComputation = useMemo<VariantComputation>(() => {
+    if (!pixels) return null
     try {
       return {
-        palette: extractPaletteFromRgba(pixels.data, pixels.width, pixels.height, {
-          count: extractedNeeded,
-        }),
+        model: buildImageColorVariants(pixels.data, pixels.width, pixels.height),
         error: null,
       }
     } catch (error) {
       return {
-        palette: null,
+        model: null,
         error:
           error instanceof ImageExtractionError
             ? error.message
             : 'Could not extract colors from this image. Try another image.',
       }
     }
-  }, [pixels, extractedNeeded])
+  }, [pixels])
 
-  const extractedColors = extraction?.palette?.colors ?? EMPTY_COLORS
+  const variantModel = variantComputation?.model ?? null
+  const variationCount = variantModel?.variants.length ?? IMAGE_VARIATION_COUNT
+  const safeVariationIndex = clamp(variationIndex, 0, Math.max(0, variationCount - 1))
 
-  const arranged = useMemo<ExtractedSlot[]>(() => {
-    if (extractedColors.length === 0) return []
-    return arrangeExtraction(swatches, extractedColors, targetCount)
-  }, [swatches, extractedColors, targetCount])
+  const variantPalette = useMemo(() => {
+    if (!variantModel || extractedNeeded < 1) return null
+    return getVariantPalette(variantModel, safeVariationIndex, extractedNeeded)
+  }, [extractedNeeded, safeVariationIndex, variantModel])
 
-  const extractionError = extraction?.error ?? null
+  const baseColors = variantPalette?.colors ?? EMPTY_COLORS
+  const draftColors = useMemo(
+    () => baseColors.map((hex, index) => manualEdits[index]?.hex ?? hex),
+    [baseColors, manualEdits],
+  )
+  const baseLocations = useMemo(() => {
+    if (!pixels || baseColors.length === 0) return []
+    return findColorLocations(pixels.data, pixels.width, pixels.height, baseColors)
+  }, [baseColors, pixels])
+  const draftLocations = draftColors.map(
+    (_hex, index) => manualEdits[index]?.location ?? baseLocations[index] ?? null,
+  )
+  const safeActiveIndex =
+    extractedNeeded > 0 ? clamp(activeIndex, 0, extractedNeeded - 1) : 0
+  const hasManualEdits = Object.keys(manualEdits).length > 0
+
+  const arranged = useMemo<ArrangedSlotWithIndex[]>(() => {
+    if (draftColors.length === 0) return []
+    const slots = arrangeExtraction(swatches, draftColors, targetCount)
+    let extractedCursor = 0
+    return slots.map((slot) => {
+      if (slot.locked) return { ...slot, extractedIndex: null }
+      const extractedIndex = extractedCursor
+      extractedCursor += 1
+      return { ...slot, extractedIndex }
+    })
+  }, [draftColors, swatches, targetCount])
+
+  const markers = useMemo(
+    () =>
+      draftLocations.flatMap((location, index) => {
+        if (!location || !draftColors[index]) return []
+        return [{ index, hex: draftColors[index], location }]
+      }),
+    [draftColors, draftLocations],
+  )
+
+  const extractionError = variantComputation?.error ?? null
   const errorMessage = decodeError ?? extractionError ?? applyError
   const showResult =
     status === 'ready' &&
     pixels !== null &&
     !decodeError &&
     !extractionError &&
-    extraction?.palette != null &&
+    variantModel !== null &&
+    variantPalette !== null &&
+    draftColors.length === extractedNeeded &&
     arranged.length === targetCount &&
     arranged.length > 0
   const canApply = hasRoom && showResult
+  const synthesizedCount = variantPalette?.synthesizedCount ?? 0
 
   // Open the native modal dialog and block file drops outside the panel from
   // navigating the page away. Runs once per dialog session.
@@ -226,6 +342,12 @@ export function ExtractImageDialog({
     setDecodeError(null)
     setApplyError(null)
     setCopyAnnouncement('')
+    setVariationIndex(0)
+    setManualEdits({})
+    setActiveIndex(0)
+    setHighlightedIndex(null)
+    markerDragRef.current = null
+    previewDragRef.current = null
     dragDepthRef.current = 0
     setIsDragging(false)
 
@@ -282,6 +404,8 @@ export function ExtractImageDialog({
 
   const closeDialog = useCallback(() => {
     jobRef.current += 1
+    markerDragRef.current = null
+    previewDragRef.current = null
     const dialog = dialogRef.current
     if (dialog && typeof dialog.close === 'function' && dialog.open) {
       dialog.close()
@@ -351,14 +475,110 @@ export function ExtractImageDialog({
     if (picked) void loadFile(picked)
   }
 
-  const changeTarget = (delta: number) => {
+  const resetManualState = () => {
+    setManualEdits({})
+    setActiveIndex(0)
+    setHighlightedIndex(null)
     setApplyError(null)
+    markerDragRef.current = null
+    previewDragRef.current = null
+  }
+
+  const changeTarget = (delta: number) => {
     setTargetCount((current) => clamp(current + delta, minimumTarget, maximumTarget))
+    resetManualState()
+  }
+
+  const changeVariation = (nextIndex: number) => {
+    setVariationIndex(clamp(nextIndex, 0, Math.max(0, variationCount - 1)))
+    resetManualState()
+  }
+
+  const applySample = useCallback(
+    (index: number, point: ImagePoint) => {
+      if (!pixels || index < 0 || index >= extractedNeeded) return
+      const hex = sampleImagePixel(pixels.data, pixels.width, pixels.height, point)
+      if (!hex) return
+      setApplyError(null)
+      setManualEdits((current) => ({
+        ...current,
+        [index]: { hex, location: point },
+      }))
+      setActiveIndex(index)
+    },
+    [extractedNeeded, pixels],
+  )
+
+  const sampleAtClientPoint = useCallback(
+    (index: number, clientX: number, clientY: number) => {
+      const rect = previewRef.current?.getBoundingClientRect()
+      if (!rect) return
+      const point = normalizeImagePoint(clientX, clientY, rect)
+      if (point) applySample(index, point)
+    },
+    [applySample],
+  )
+
+  const handlePreviewPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!showResult || !pixels || extractedNeeded < 1) return
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    const target = event.target instanceof Element ? event.target : null
+    if (target?.closest('.extract-marker')) return
+    event.preventDefault()
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId)
+    } catch {
+      // Pointer capture is an enhancement; click sampling still works.
+    }
+    previewDragRef.current = event.pointerId
+    sampleAtClientPoint(safeActiveIndex, event.clientX, event.clientY)
+  }
+
+  const handlePreviewPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (previewDragRef.current !== event.pointerId) return
+    event.preventDefault()
+    sampleAtClientPoint(safeActiveIndex, event.clientX, event.clientY)
+  }
+
+  const endPreviewDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (previewDragRef.current === event.pointerId) previewDragRef.current = null
+  }
+
+  const handleMarkerPointerDown = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    event.preventDefault()
+    event.stopPropagation()
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId)
+    } catch {
+      // Pointer capture is an enhancement; dragging still works over the marker.
+    }
+    markerDragRef.current = { index, pointerId: event.pointerId }
+    setActiveIndex(index)
+    setHighlightedIndex(index)
+    setApplyError(null)
+  }
+
+  const handleMarkerPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = markerDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    event.preventDefault()
+    event.stopPropagation()
+    sampleAtClientPoint(drag.index, event.clientX, event.clientY)
+  }
+
+  const endMarkerDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (markerDragRef.current?.pointerId === event.pointerId) {
+      markerDragRef.current = null
+    }
   }
 
   const handleApply = () => {
-    if (!canApply || !extraction?.palette) return
-    if (onApply(extraction.palette.colors, targetCount)) {
+    if (!canApply || draftColors.length === 0) return
+    if (onApply(draftColors, targetCount)) {
       closeDialog()
     } else {
       setApplyError("Couldn't apply these colors. Try adjusting the palette size.")
@@ -443,16 +663,9 @@ export function ExtractImageDialog({
               <span>Analyzing image…</span>
               {file && <span className="extract-dialog__loading-file">{file.name}</span>}
             </div>
-          ) : showResult && extraction?.palette ? (
+          ) : showResult && variantModel && variantPalette ? (
             <>
               <div className="extract-dialog__source">
-                {thumbUrl ? (
-                  <img className="extract-dialog__thumb" src={thumbUrl} alt="" />
-                ) : (
-                  <span className="extract-dialog__thumb extract-dialog__thumb--placeholder">
-                    <ImagePlus size={20} strokeWidth={2} aria-hidden="true" />
-                  </span>
-                )}
                 <div className="extract-dialog__source-info">
                   <span className="extract-dialog__filename" title={file?.name}>
                     {file?.name ?? 'Image'}
@@ -463,6 +676,80 @@ export function ExtractImageDialog({
                   </button>
                 </div>
               </div>
+
+              <div className="extract-dialog__preview-stage">
+                <div
+                  ref={previewRef}
+                  className="extract-preview"
+                  onPointerDown={handlePreviewPointerDown}
+                  onPointerMove={handlePreviewPointerMove}
+                  onPointerUp={endPreviewDrag}
+                  onPointerCancel={endPreviewDrag}
+                  onLostPointerCapture={endPreviewDrag}
+                >
+                  {thumbUrl ? (
+                    <img
+                      className="extract-preview__image"
+                      src={thumbUrl}
+                      alt={`Source image preview for ${file?.name ?? 'image'}`}
+                      draggable={false}
+                    />
+                  ) : pixels ? (
+                    <div
+                      className="extract-preview__placeholder"
+                      style={{ aspectRatio: `${pixels.width} / ${pixels.height}` }}
+                      aria-hidden="true"
+                    >
+                      <ImagePlus size={24} strokeWidth={2} />
+                    </div>
+                  ) : null}
+                  {markers.map((marker) => {
+                    const isActive = marker.index === safeActiveIndex
+                    const isHighlighted = marker.index === highlightedIndex
+                    const markerStyle: MarkerStyle = {
+                      '--marker': marker.hex,
+                      '--marker-ink': readableInk(marker.hex),
+                      left: `${marker.location.x * 100}%`,
+                      top: `${marker.location.y * 100}%`,
+                    }
+                    return (
+                      <button
+                        key={marker.index}
+                        type="button"
+                        className={`extract-marker${isActive ? ' is-active' : ''}${isHighlighted ? ' is-highlighted' : ''}`}
+                        style={markerStyle}
+                        aria-label={`Image color ${marker.index + 1} marker, ${marker.hex}`}
+                        title={`Drag to sample image color ${marker.index + 1} (${marker.hex})`}
+                        onPointerDown={(event) => handleMarkerPointerDown(event, marker.index)}
+                        onPointerMove={handleMarkerPointerMove}
+                        onPointerUp={endMarkerDrag}
+                        onPointerCancel={endMarkerDrag}
+                        onLostPointerCapture={endMarkerDrag}
+                        onFocus={() => {
+                          setActiveIndex(marker.index)
+                          setHighlightedIndex(marker.index)
+                        }}
+                        onBlur={() =>
+                          setHighlightedIndex((current) =>
+                            current === marker.index ? null : current,
+                          )
+                        }
+                        onPointerEnter={() => setHighlightedIndex(marker.index)}
+                        onPointerLeave={() =>
+                          setHighlightedIndex((current) =>
+                            current === marker.index ? null : current,
+                          )
+                        }
+                      >
+                        <span aria-hidden="true">{marker.index + 1}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+              <p className="extract-dialog__picker-hint">
+                Drag a marker or click the image to sample into the active image color.
+              </p>
 
               <div className="extract-dialog__controls">
                 <span id={sizeLabelId} className="extract-dialog__size-label">
@@ -494,22 +781,78 @@ export function ExtractImageDialog({
                 <span className="extract-dialog__summary">{summary}</span>
               </div>
 
-              <div className="extract-dialog__preview-header">
-                <span className="extract-dialog__section-label">Resulting palette</span>
-                <span className="extract-dialog__preview-hint">Click a color to copy its hex</span>
-              </div>
-              <div className="extract-dialog__preview" aria-label="Resulting palette preview">
-                {arranged.map((slot, index) => (
-                  <PreviewColorChip
-                    key={`${slot.source}-${index}-${slot.hex}`}
-                    hex={slot.hex}
-                    locked={slot.locked}
-                    onCopied={handleCopied}
-                  />
-                ))}
+              <div className="extract-dialog__variation">
+                <label htmlFor={variationId} className="extract-dialog__size-label">
+                  Variation
+                </label>
+                <input
+                  id={variationId}
+                  className="extract-variation__slider"
+                  type="range"
+                  min={1}
+                  max={variationCount}
+                  step={1}
+                  value={safeVariationIndex + 1}
+                  onChange={(event) => changeVariation(Number(event.currentTarget.value) - 1)}
+                  aria-valuetext={`Variation ${safeVariationIndex + 1} of ${variationCount}`}
+                />
+                <span className="extract-dialog__variation-value" aria-hidden="true">
+                  {safeVariationIndex + 1} / {variationCount}
+                </span>
               </div>
 
-              {extraction.palette.synthesizedCount > 0 && (
+              <div className="extract-dialog__preview-header">
+                <span className="extract-dialog__section-label">Resulting palette</span>
+                <div className="extract-dialog__preview-tools">
+                  {hasManualEdits && (
+                    <button
+                      type="button"
+                      className="extract-dialog__reset-edits"
+                      onClick={() => {
+                        setManualEdits({})
+                        setActiveIndex(0)
+                        setHighlightedIndex(null)
+                        setApplyError(null)
+                      }}
+                    >
+                      <RotateCcw size={12} strokeWidth={2.3} aria-hidden="true" />
+                      <span>Reset edits</span>
+                    </button>
+                  )}
+                  <span className="extract-dialog__preview-hint">Click a color to copy its hex</span>
+                </div>
+              </div>
+              <div className="extract-dialog__preview" aria-label="Resulting palette preview">
+                {arranged.map((slot, index) => {
+                  const extractedIndex = slot.extractedIndex
+                  return (
+                    <PreviewColorChip
+                      key={`${slot.source}-${index}-${slot.locked ? 'locked' : 'image'}`}
+                      hex={slot.hex}
+                      locked={slot.locked}
+                      extractedIndex={extractedIndex}
+                      isActive={extractedIndex !== null && extractedIndex === safeActiveIndex}
+                      isHighlighted={
+                        extractedIndex !== null && extractedIndex === highlightedIndex
+                      }
+                      onActivate={() => {
+                        if (extractedIndex !== null) {
+                          setActiveIndex(extractedIndex)
+                          setApplyError(null)
+                        }
+                      }}
+                      onHighlight={(active) =>
+                        setHighlightedIndex((current) =>
+                          active ? extractedIndex : current === extractedIndex ? null : current,
+                        )
+                      }
+                      onCopied={handleCopied}
+                    />
+                  )
+                })}
+              </div>
+
+              {synthesizedCount > 0 && (
                 <p className="extract-dialog__note">
                   Limited colors in the image — added tonal variations.
                 </p>
