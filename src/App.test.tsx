@@ -347,6 +347,37 @@ describe('adding and removing colors', () => {
     expect(getUrlPalette()).toBe(all.map((hex) => hex.slice(1)).join('-'))
   })
 
+  it('moves keyboard focus to the next/previous remove button, then to Add at the minimum', async () => {
+    const user = userEvent.setup()
+    renderWithPalette(5)
+
+    const removeSecond = screen.getByRole('button', { name: 'Remove color #00FF00' })
+    removeSecond.focus()
+    await user.keyboard('{Enter}')
+    expect(getHexes()).toEqual(['#FF0000', '#0000FF', '#FFFF00', '#FF00FF'])
+    expect(screen.getByRole('button', { name: 'Remove color #0000FF' })).toHaveFocus()
+
+    const removeLast = screen.getByRole('button', { name: 'Remove color #FF00FF' })
+    removeLast.focus()
+    await user.keyboard('{Enter}')
+    expect(getHexes()).toEqual(['#FF0000', '#0000FF', '#FFFF00'])
+    expect(screen.getByRole('button', { name: 'Remove color #FFFF00' })).toHaveFocus()
+
+    await user.keyboard('{Enter}')
+    expect(getHexes()).toEqual(['#FF0000', '#0000FF'])
+    expect(screen.getByRole('button', { name: 'Remove color #FF0000' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Add a color' })).toHaveFocus()
+  })
+
+  it('does not steal focus after pointer removal', async () => {
+    const user = userEvent.setup()
+    renderWithPalette(4)
+    await user.click(screen.getByRole('button', { name: 'Remove color #00FF00' }))
+    expect(getHexes()).toEqual(['#FF0000', '#0000FF', '#FFFF00'])
+    expect(screen.getByRole('button', { name: 'Remove color #0000FF' })).not.toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Add a color' })).not.toHaveFocus()
+  })
+
   it('disables removal at two colors and re-enables adding after removing from a full palette', async () => {
     const user = userEvent.setup()
     setUrlPaletteCount(2)

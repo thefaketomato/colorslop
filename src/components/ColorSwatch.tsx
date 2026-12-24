@@ -404,6 +404,7 @@ export function ColorSwatch({
           <button
             type="button"
             className="swatch-action"
+            data-remove-swatch={swatch.id}
             onClick={() => onRemove(swatch.id)}
             disabled={!canRemove}
             aria-label={`Remove color ${swatch.hex}`}

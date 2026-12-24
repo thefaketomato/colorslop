@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
-import { ROUNDED_PALETTE_GAP } from '../config'
+import type { CSSProperties, PointerEvent as ReactPointerEvent, RefObject } from 'react'
+import { PALETTE_LIMITS, ROUNDED_PALETTE_GAP } from '../config'
 import type { ColorVisionMode } from '../lib/colorVision'
 import type { Swatch } from '../lib/paletteState'
 import { ColorSwatch } from './ColorSwatch'
@@ -19,6 +19,8 @@ interface PaletteProps {
   onOpenColorEditor: (id: string, trigger: HTMLButtonElement | null) => void
   onNotify: (message: string) => void
   focusWithSpaceGuard: (trigger: HTMLElement | null) => void
+  /** Focus target when keyboard removal reaches the 2-color minimum. */
+  removeFocusFallbackRef?: RefObject<HTMLButtonElement | null>
   showColorNames: boolean
   roundedSwatches: boolean
 }
@@ -55,12 +57,14 @@ export function Palette({
   onOpenColorEditor,
   onNotify,
   focusWithSpaceGuard,
+  removeFocusFallbackRef,
   showColorNames,
   roundedSwatches,
 }: PaletteProps) {
   const paletteRef = useRef<HTMLElement>(null)
   const sessionRef = useRef<DragSession | null>(null)
   const cleanupRef = useRef<(() => void) | null>(null)
+  const pendingRemoveFocusRef = useRef<number | 'fallback' | null>(null)
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null)
 
@@ -70,6 +74,49 @@ export function Palette({
     },
     [],
   )
+
+  // Keyboard removal unmounts the focused Remove button. After the swatch
+  // list updates, move focus to the next (or previous) swatch's Remove button,
+  // or to the Add fallback when the 2-color minimum disables all Remove buttons.
+  useEffect(() => {
+    const pending = pendingRemoveFocusRef.current
+    if (pending === null) return
+    pendingRemoveFocusRef.current = null
+    if (pending === 'fallback') {
+      if (removeFocusFallbackRef?.current) removeFocusFallbackRef.current.focus()
+      return
+    }
+    const swatchNodes = paletteRef.current?.querySelectorAll<HTMLElement>(
+      '.swatch[data-swatch-id]',
+    )
+    const target = swatchNodes?.[pending]
+    const removeButton = target?.querySelector<HTMLButtonElement>(
+      'button[data-remove-swatch]',
+    )
+    if (removeButton && !removeButton.disabled) {
+      removeButton.focus()
+    } else if (removeFocusFallbackRef?.current) {
+      removeFocusFallbackRef.current.focus()
+    }
+  }, [removeFocusFallbackRef, swatches])
+
+  const handleRemoveSwatch = (id: string) => {
+    const active = document.activeElement
+    const keyboardRemoval =
+      active instanceof HTMLElement && active.dataset.removeSwatch === id
+    if (keyboardRemoval) {
+      const index = swatches.findIndex((swatch) => swatch.id === id)
+      const remaining = swatches.length - 1
+      if (remaining > PALETTE_LIMITS.min) {
+        pendingRemoveFocusRef.current = Math.min(index, remaining - 1)
+      } else {
+        pendingRemoveFocusRef.current = 'fallback'
+      }
+    } else {
+      pendingRemoveFocusRef.current = null
+    }
+    onRemove(id)
+  }
 
   const finishDrag = useCallback(() => {
     sessionRef.current = null
@@ -278,7 +325,7 @@ export function Palette({
           isDragging={draggingId === swatch.id}
           onToggleLock={onToggleLock}
           onColorChange={onColorChange}
-          onRemove={onRemove}
+          onRemove={handleRemoveSwatch}
           onMove={moveSwatch}
           onOpenColorEditor={onOpenColorEditor}
           onNotify={onNotify}

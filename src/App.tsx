@@ -192,6 +192,7 @@ function App() {
     swatchId: string
     trigger: HTMLButtonElement | null
   } | null>(null)
+  const addButtonRef = useRef<HTMLButtonElement>(null)
   const editorOpen = editorRequest !== null
   const editorSwatch = editorRequest
     ? swatches.find((swatch) => swatch.id === editorRequest.swatchId) ?? null
@@ -843,6 +844,7 @@ function App() {
 
   const addButton = (
     <button
+      ref={addButtonRef}
       type="button"
       className="btn btn--icon"
       onClick={handleAddColor}
@@ -989,6 +991,7 @@ function App() {
         onOpenColorEditor={handleOpenColorEditor}
         onNotify={notify}
         focusWithSpaceGuard={focusWithSpaceGuard}
+        removeFocusFallbackRef={addButtonRef}
         showColorNames={preferences.showColorNames}
         roundedSwatches={preferences.roundedSwatches}
       />

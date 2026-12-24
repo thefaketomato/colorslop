@@ -39,7 +39,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [F-11](#f-11--generation-defaults-and-preferences) | Feature | P3 | Done | Generation defaults and preferences |
 | [F-12](#f-12--keyboard-shortcuts-help-overlay) | Feature | P3 | Exploring | Keyboard shortcuts help overlay |
 | [F-13](#f-13--choose-the-harmony-anchor) | Feature | P3 | Done | Choose the harmony anchor |
-| [B-01](#b-01--restore-keyboard-focus-after-removing-a-swatch) | Bug | P1 | Confirmed | Restore keyboard focus after removing a swatch |
+| [B-01](#b-01--restore-keyboard-focus-after-removing-a-swatch) | Bug | P1 | Done | Restore keyboard focus after removing a swatch |
 | [B-02](#b-02--sync-palette-state-across-browser-tabs) | Bug | P2 | Confirmed | Sync palette state across browser tabs |
 | [B-03](#b-03--handle-canceled-native-color-picker-sessions) | Bug | P2 | Done | Handle canceled native color picker sessions |
 | [B-04](#b-04--cross-browser-audit-and-fixes) | Bug | P2 | Done | Cross-browser audit and fixes |
@@ -326,10 +326,12 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ### B-01 · Restore keyboard focus after removing a swatch
 
-**Priority:** P1 · **Status:** Confirmed
+**Priority:** P1 · **Status:** Done (2026-12-23)
 
-- **Current:** Removing a swatch via its focused button unmounts that button, so keyboard focus falls back to `<body>`.
-- **Expected:** Move focus to the next swatch's remove or hex button (or the previous swatch's control when removing the last); when removal becomes disabled at the 2-color minimum, focus a sensible fallback (e.g. Add or Generate). Add an integration test using keyboard activation.
+**Delivered**
+- `ColorSwatch` remove buttons carry `data-remove-swatch`; `Palette` detects keyboard-initiated removal only when the focused element is that remove button, so pointer removals still follow the click-blur convention and never steal focus.
+- After the swatch list updates, keyboard removal focuses the next swatch's **Remove** button (or the previous swatch's when removing the last) while removal remains available; at the 2-color minimum where every Remove button is disabled, focus moves to the toolbar **Add a color** button via `removeFocusFallbackRef` from App. Stable swatch IDs preserve DOM continuity.
+- Covered by `App.test.tsx` keyboard sequence (middle → next, last → previous, minimum → Add) and a pointer-removal non-stealing test.
 
 ### B-02 · Sync palette state across browser tabs
 
