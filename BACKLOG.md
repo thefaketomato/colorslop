@@ -2,7 +2,7 @@
 
 Future features, bug fixes, and quality work. Shipped items stay here with status `Done` so progress remains visible; new work is added as `Planned` or `Exploring`.
 
-_Last updated: 2026-12-23_
+_Last updated: 2026-12-24_
 
 ## Priorities and statuses
 
@@ -16,7 +16,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 
 ## Cross-cutting constraints for every item
 
-- Keep the app local-first and offline: no backend, uploads of images/palettes, or runtime network calls.
+- Keep the app local-first and offline: no backend, uploads of images/palettes, or runtime network calls, with one explicit exception — the user-initiated direct browser fetch when loading an image from a URL in the extract dialog (http/https only, CORS-enabled hosts only, no proxy, credentials/referrer omitted, nothing sent to Colorslop).
 - Preserve undo rules: lock toggles are never undone; lock state wins for surviving swatches; multi-step previews (temporary adjustment changes) coalesce to one undo step or commit as one, and modal color-editor drafts stay uncommitted until explicit Apply.
 - New persisted state must be validated, versioned/backward-compatible, synced to the URL when shareable, and covered by storage/URL tests.
 - Reuse `src/lib/color.ts`, `oklch.ts`, `harmonies.ts`, and `generator.ts` for color math; don't duplicate conversions or scheme definitions.
@@ -52,6 +52,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [F-16](#f-16--coolors-style-image-picker-variants-and-color-locations) | Feature | P3 | Done | Coolors-style image picker variants and color locations |
 | [F-17](#f-17--apply-color-vision-filter-and-show-dual-swatch-values) | Feature | P2 | Done | Apply color vision filter and show dual swatch values |
 | [F-18](#f-18--improve-palette-generation-aesthetic-quality) | Feature | P1 | Done | Improve palette generation aesthetic quality |
+| [F-19](#f-19--extract-colors-from-an-image-url) | Feature | P2 | Done | Extract colors from an image URL |
 | [Q-03](#q-03--publish-the-project-on-github) | Quality | P2 | Done | Publish the project on GitHub |
 | [Q-04](#q-04--set-up-github-pages-deployment) | Quality | P2 | Done | Set up GitHub Pages deployment |
 
@@ -322,6 +323,17 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 - **Candidate generation + scoring:** `generator.ts` samples one mood plan, pairs chromatic roles with the least-represented hue families first (quiet neutral/paper roles fill later families), and realizes 12–24 deterministic variants across role/family/slot pairings and hue jitter. Pure `scorePalette` ranks complete palettes on bright/deep anchors, lightness range/spread, quiet-support vs accent chroma hierarchy, chroma range/spread, spacing compliance, and penalties for muddy mid-tone clusters and equally loud palettes, with small mood nudges. `generateAdditionalColor` now samples the mood's role pool on the least-used hue family and picks the candidate that most improves the whole-palette score, so additions can supply missing anchors/neutrals/accents. Locks, all-locked no-ops, harmony families, Auto lock-fitting, spacing targets, determinism, and URL/storage/undo behavior are preserved.
 - **Results (Auto/Auto 5-color, 120 seeds):** average lightness range 0.62 (was 0.45), 100% of palettes reach bright L > 0.88 (was 28%), 36% exceed L 0.92 (was 0%), 60% have both deep (<0.35) and bright (>0.88) anchors (was 14%), white-like colors/palette 0.36 (was 0), near-neutrals 2.23 (was 0.95), mid-tones 1.80 (was 2.51), chroma CV 0.89 (was 0.46). Vivid 5-color lightness range rose to 0.61 (was 0.16) with max contrast 10.8 (was 1.9). Final output visually reviewed in contact sheets and browser renders; local generation benchmark ~1.2 ms per 5-color call and ~3.3 ms per 16-color call.
 - **Coverage/docs:** Rewrote `harmonies.test.ts` around role ranges, plan character, deterministic role sampling, and add-color pools; expanded `generator.test.ts` for extreme anchors, lightness range, chroma hierarchy, Vivid tonal contrast, filtered hue-family checks for intentionally achromatic roles, spacing, locks, determinism, Auto variety, and add-color filling. README Color theory/features and AGENTS architecture notes updated.
+
+---
+
+### F-19 · Extract colors from an image URL
+
+**Priority:** P2 · **Status:** Done (2026-12-24)
+
+**Delivered**
+- **Direct URL fetch (`src/lib/imageUrl.ts`):** `validateImageUrl` accepts trimmed `http:`/`https:` URLs only (specific empty, malformed, and protocol messages); `filenameFromImageUrl` derives a display name from the URL path; `fetchImageFromUrl` downloads the image directly from its host in the browser with `mode: 'cors'`, `credentials: 'omit'`, `referrerPolicy: 'no-referrer'`, a 30s timeout, abort support, an injectable `fetchImpl`, and the same 25 MB cap enforced via `Content-Length` and a streaming byte-count guard. It validates `Content-Type` (with octet-stream/extension fallback and normalized parameters), returns friendly messages for CORS/network failures, HTTP status errors, non-image links, timeouts, and oversized files, and wraps the blob in a `File` so the existing local decode/extract/marker/Apply pipeline is unchanged. No proxy, backend, or third-party service is used.
+- **Dialog UI (`ExtractImageDialog.tsx`):** added an **Image URL** form (`.extract-url`, `type="url"` input, Load submit button, CORS hint, inline `role="alert"` error) to both the empty/error state and the ready-result state, so users can load or replace the image from a local file or a URL at any time; Enter submits, invalid URLs show inline errors without discarding the current result, fetch/decode failures return to the empty state with the URL preserved for editing, and loading shows the derived filename. `abortRef` + `startJob()` abort in-flight fetches on new local/URL loads, close, and unmount while `jobRef` ignores stale results. URL input is dialog-only and never persisted in palette state, URL/storage, history, favorites, or undo snapshots. Responsive styling fits down to 320px with a 16px input font size on mobile.
+- **Coverage/docs:** new `imageUrl.test.ts` and `AppImageUrl.test.tsx` cover validation, fetch options, CORS/network/HTTP/timeout/abort/size/content-type errors, success + Apply, inline validation keeping the current result, abort on close, and replacing images local→URL→local; README/AGENTS updated with the direct-fetch behavior and CORS limitation. Verified in Chromium against local CORS-enabled and non-CORS servers at desktop and 360px mobile widths, including Apply and local/URL replacement.
 
 ---
 

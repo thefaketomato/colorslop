@@ -4,6 +4,7 @@ import type {
   ClipboardEvent as ReactClipboardEvent,
   CSSProperties,
   DragEvent as ReactDragEvent,
+  FormEvent as ReactFormEvent,
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
   SyntheticEvent,
@@ -13,6 +14,7 @@ import {
   CircleAlert,
   Copy,
   ImagePlus,
+  Link,
   Lock,
   Minus,
   Plus,
@@ -46,6 +48,12 @@ import {
   pickImageFile,
   validateImageFile,
 } from '../lib/imageFiles'
+import {
+  ImageUrlError,
+  fetchImageFromUrl,
+  filenameFromImageUrl,
+  validateImageUrl,
+} from '../lib/imageUrl'
 import { arrangeExtraction } from '../lib/paletteState'
 import type { ExtractedSlot, Swatch } from '../lib/paletteState'
 
@@ -182,6 +190,9 @@ export function ExtractImageDialog({
   const descriptionId = `${baseId}-description`
   const sizeLabelId = `${baseId}-size-label`
   const variationId = `${baseId}-variation`
+  const urlInputId = `${baseId}-url`
+  const urlHintId = `${baseId}-url-hint`
+  const urlErrorId = `${baseId}-url-error`
 
   const dialogRef = useRef<HTMLDialogElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -190,6 +201,7 @@ export function ExtractImageDialog({
   const markerDragRef = useRef<{ index: number; pointerId: number } | null>(null)
   const previewDragRef = useRef<number | null>(null)
   const jobRef = useRef(0)
+  const abortRef = useRef<AbortController | null>(null)
   const dragDepthRef = useRef(0)
 
   const lockedCount = swatches.filter((swatch) => swatch.locked).length
@@ -204,6 +216,9 @@ export function ExtractImageDialog({
   const [file, setFile] = useState<File | null>(initialFile)
   const [thumbUrl, setThumbUrl] = useState<string | null>(null)
   const [status, setStatus] = useState<DialogStatus>(initialFile ? 'loading' : 'empty')
+  const [loadingLabel, setLoadingLabel] = useState<string | null>(initialFile?.name ?? null)
+  const [urlInput, setUrlInput] = useState('')
+  const [urlError, setUrlError] = useState<string | null>(null)
   const [decodeError, setDecodeError] = useState<string | null>(null)
   const [applyError, setApplyError] = useState<string | null>(null)
   const [pixels, setPixels] = useState<CachedPixels | null>(null)
@@ -322,24 +337,22 @@ export function ExtractImageDialog({
     }
   }, [])
 
-  // Invalidate in-flight decoding and release the thumbnail URL on unmount.
-  useEffect(
-    () => () => {
-      jobRef.current += 1
-      if (thumbUrlRef.current && typeof URL.revokeObjectURL === 'function') {
-        URL.revokeObjectURL(thumbUrlRef.current)
-      }
-      thumbUrlRef.current = null
-    },
-    [],
-  )
+  const releaseThumbUrl = useCallback(() => {
+    if (thumbUrlRef.current && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(thumbUrlRef.current)
+    }
+    thumbUrlRef.current = null
+    setThumbUrl(null)
+  }, [])
 
-  const loadFile = useCallback(async (nextFile: File) => {
+  const startJob = useCallback(() => {
+    abortRef.current?.abort()
+    abortRef.current = null
     const job = ++jobRef.current
 
-    setFile(nextFile)
     setPixels(null)
     setDecodeError(null)
+    setUrlError(null)
     setApplyError(null)
     setCopyAnnouncement('')
     setVariationIndex(0)
@@ -350,43 +363,106 @@ export function ExtractImageDialog({
     previewDragRef.current = null
     dragDepthRef.current = 0
     setIsDragging(false)
+    releaseThumbUrl()
+    return job
+  }, [releaseThumbUrl])
 
-    if (thumbUrlRef.current && typeof URL.revokeObjectURL === 'function') {
-      URL.revokeObjectURL(thumbUrlRef.current)
-    }
-    thumbUrlRef.current = null
-    setThumbUrl(null)
-
-    const issue = validateImageFile(nextFile)
-    if (issue) {
-      setStatus('empty')
-      setDecodeError(issue.message)
-      return
-    }
-
-    if (typeof URL.createObjectURL === 'function') {
-      const url = URL.createObjectURL(nextFile)
-      thumbUrlRef.current = url
-      setThumbUrl(url)
-    }
-
-    setStatus('loading')
-    try {
-      const decoded = await decodeImageFile(nextFile)
-      if (jobRef.current !== job) return
-      setPixels({ data: decoded.pixels, width: decoded.width, height: decoded.height })
-      setStatus('ready')
-    } catch (error) {
-      if (jobRef.current !== job) return
-      setStatus('empty')
-      setDecodeError(error instanceof ImageDecodeError ? error.message : GENERIC_DECODE_ERROR)
+  // Invalidate in-flight decoding/fetching and release the thumbnail URL on unmount.
+  useEffect(
+    () => () => {
+      jobRef.current += 1
+      abortRef.current?.abort()
+      abortRef.current = null
       if (thumbUrlRef.current && typeof URL.revokeObjectURL === 'function') {
         URL.revokeObjectURL(thumbUrlRef.current)
       }
       thumbUrlRef.current = null
-      setThumbUrl(null)
-    }
-  }, [])
+    },
+    [],
+  )
+
+  const loadFile = useCallback(
+    async (nextFile: File) => {
+      const job = startJob()
+
+      setFile(nextFile)
+      setLoadingLabel(nextFile.name)
+
+      const issue = validateImageFile(nextFile)
+      if (issue) {
+        setStatus('empty')
+        setDecodeError(issue.message)
+        return
+      }
+
+      if (typeof URL.createObjectURL === 'function') {
+        const url = URL.createObjectURL(nextFile)
+        thumbUrlRef.current = url
+        setThumbUrl(url)
+      }
+
+      setStatus('loading')
+      try {
+        const decoded = await decodeImageFile(nextFile)
+        if (jobRef.current !== job) return
+        setPixels({ data: decoded.pixels, width: decoded.width, height: decoded.height })
+        setStatus('ready')
+      } catch (error) {
+        if (jobRef.current !== job) return
+        setStatus('empty')
+        setDecodeError(error instanceof ImageDecodeError ? error.message : GENERIC_DECODE_ERROR)
+        releaseThumbUrl()
+      }
+    },
+    [releaseThumbUrl, startJob],
+  )
+
+  const loadFromUrl = useCallback(
+    async (rawUrl: string) => {
+      const trimmed = rawUrl.trim()
+      const job = startJob()
+      const controller = new AbortController()
+      abortRef.current = controller
+
+      setFile(null)
+      setLoadingLabel(filenameFromImageUrl(new URL(trimmed)))
+      setUrlInput(trimmed)
+      setStatus('loading')
+
+      try {
+        const fetched = await fetchImageFromUrl(trimmed, { signal: controller.signal })
+        if (jobRef.current !== job) return
+        abortRef.current = null
+
+        setFile(fetched.file)
+        setLoadingLabel(fetched.filename)
+        if (typeof URL.createObjectURL === 'function') {
+          const url = URL.createObjectURL(fetched.file)
+          thumbUrlRef.current = url
+          setThumbUrl(url)
+        }
+
+        const decoded = await decodeImageFile(fetched.file)
+        if (jobRef.current !== job) return
+        setPixels({ data: decoded.pixels, width: decoded.width, height: decoded.height })
+        setStatus('ready')
+      } catch (error) {
+        if (jobRef.current !== job) return
+        abortRef.current = null
+        setStatus('empty')
+        setFile(null)
+        releaseThumbUrl()
+        if (error instanceof ImageUrlError) {
+          if (error.code !== 'aborted') setUrlError(error.message)
+        } else if (error instanceof ImageDecodeError) {
+          setDecodeError(error.message)
+        } else {
+          setDecodeError(GENERIC_DECODE_ERROR)
+        }
+      }
+    },
+    [releaseThumbUrl, startJob],
+  )
 
   useEffect(() => {
     if (!initialFile) return
@@ -404,18 +480,17 @@ export function ExtractImageDialog({
 
   const closeDialog = useCallback(() => {
     jobRef.current += 1
+    abortRef.current?.abort()
+    abortRef.current = null
     markerDragRef.current = null
     previewDragRef.current = null
     const dialog = dialogRef.current
     if (dialog && typeof dialog.close === 'function' && dialog.open) {
       dialog.close()
     }
-    if (thumbUrlRef.current && typeof URL.revokeObjectURL === 'function') {
-      URL.revokeObjectURL(thumbUrlRef.current)
-      thumbUrlRef.current = null
-    }
+    releaseThumbUrl()
     onClose()
-  }, [onClose])
+  }, [onClose, releaseThumbUrl])
 
   const browseForImage = () => fileInputRef.current?.click()
 
@@ -423,6 +498,18 @@ export function ExtractImageDialog({
     const selected = event.currentTarget.files?.[0]
     event.currentTarget.value = ''
     if (selected) void loadFile(selected)
+  }
+
+  const handleUrlSubmit = (event: ReactFormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const issue = validateImageUrl(urlInput)
+    if (issue) {
+      setUrlError(issue.message)
+      setApplyError(null)
+      return
+    }
+    setUrlError(null)
+    void loadFromUrl(urlInput)
   }
 
   const handleDialogCancel = (event: SyntheticEvent<HTMLDialogElement>) => {
@@ -594,6 +681,47 @@ export function ExtractImageDialog({
       ? `${lockedCount} locked · ${extractedNeeded} from image`
       : `${extractedNeeded} ${extractedNeeded === 1 ? 'color' : 'colors'} from image`
 
+  const urlForm = (
+    <form className="extract-url" onSubmit={handleUrlSubmit} noValidate>
+      <label htmlFor={urlInputId} className="extract-url__label">
+        Image URL
+      </label>
+      <div className="extract-url__row">
+        <input
+          id={urlInputId}
+          className="extract-url__input"
+          type="url"
+          inputMode="url"
+          enterKeyHint="go"
+          placeholder="https://example.com/photo.jpg"
+          value={urlInput}
+          onChange={(event) => {
+            setUrlInput(event.currentTarget.value)
+            if (urlError) setUrlError(null)
+          }}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          aria-invalid={urlError ? true : undefined}
+          aria-describedby={urlError ? `${urlHintId} ${urlErrorId}` : urlHintId}
+        />
+        <button type="submit" className="extract-url__submit">
+          <Link size={14} strokeWidth={2.3} aria-hidden="true" />
+          <span>Load</span>
+        </button>
+      </div>
+      <p id={urlHintId} className="extract-url__hint">
+        Fetched directly from the image host, which must allow cross-origin access.
+      </p>
+      {urlError && (
+        <p id={urlErrorId} className="extract-url__error" role="alert">
+          <CircleAlert size={14} strokeWidth={2.2} aria-hidden="true" />
+          <span>{urlError}</span>
+        </p>
+      )}
+    </form>
+  )
+
   return (
     <dialog
       ref={dialogRef}
@@ -661,7 +789,9 @@ export function ExtractImageDialog({
             <div className="extract-dialog__loading" role="status">
               <span className="extract-dialog__spinner" aria-hidden="true" />
               <span>Analyzing image…</span>
-              {file && <span className="extract-dialog__loading-file">{file.name}</span>}
+              {loadingLabel && (
+                <span className="extract-dialog__loading-file">{loadingLabel}</span>
+              )}
             </div>
           ) : showResult && variantModel && variantPalette ? (
             <>
@@ -676,6 +806,8 @@ export function ExtractImageDialog({
                   </button>
                 </div>
               </div>
+
+              {urlForm}
 
               <div className="extract-dialog__preview-stage">
                 <div
@@ -883,6 +1015,7 @@ export function ExtractImageDialog({
               <p className="extract-dialog__paste-hint">
                 Tip: paste an image from your clipboard with Ctrl/Cmd+V.
               </p>
+              {urlForm}
             </div>
           )}
         </div>

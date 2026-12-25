@@ -2,7 +2,7 @@
 
 Live app: **[colorslop.com](https://colorslop.com/)**
 
-A fast, keyboard-friendly color palette generator inspired by [coolors.co](https://coolors.co). Colorslop runs entirely in the browser — there is no backend, account system, or runtime network dependency.
+A fast, keyboard-friendly color palette generator inspired by [coolors.co](https://coolors.co). Colorslop runs entirely in the browser — there is no backend or account system. Everything works offline; the only network request is a user-entered image URL, fetched directly from its host when you choose to load it.
 
 ![React](https://img.shields.io/badge/React-19-61dafb) ![TypeScript](https://img.shields.io/badge/TypeScript-7-3178c6) ![Vite](https://img.shields.io/badge/Vite-8-646cff)
 
@@ -162,6 +162,7 @@ Open the dialog from the **image icon** in the toolbar, or bring an image in fro
 - **Drag and drop** an image file onto the window (a drop overlay appears), then drop it to open the dialog.
 - **Paste** an image from the clipboard (`Ctrl/Cmd+V`) while not typing in the hex editor. Pasting inside the open dialog replaces the current image.
 - **Browse** from the dialog dropzone or the "Choose another image" action; dropping/pasting inside the dialog also works.
+- **Load from a URL** by pasting an image link into the **Image URL** field and pressing **Load** (or Enter). The image is fetched directly from its host by your browser — no proxy or Colorslop server is involved — so the site must allow cross-origin (CORS) access. The URL field stays available while results are shown, so you can switch to a new image from either a local file or a URL at any time. Invalid links, blocked hosts, non-image pages, HTTP errors, timeouts, and images over the 25 MB limit show an inline message; the URL is never stored in palette data, storage, or share links.
 
 How extraction works:
 

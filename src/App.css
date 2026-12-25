@@ -1715,6 +1715,119 @@
   text-align: center;
 }
 
+.extract-url {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.extract-url__label {
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.extract-url__row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+
+.extract-url__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  background: rgba(6, 6, 10, 0.62);
+  color: #fff;
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  outline: none;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.extract-url__input::placeholder {
+  color: rgba(255, 255, 255, 0.32);
+}
+
+.extract-url__input:hover {
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+.extract-url__input:focus {
+  border-color: rgba(255, 255, 255, 0.56);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12);
+}
+
+.extract-url__input[aria-invalid='true'] {
+  border-color: #ff8f8f;
+  border-style: dashed;
+}
+
+.extract-url__submit {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-shrink: 0;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 620;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.extract-url__submit:hover {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.extract-url__submit:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.extract-url__hint {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.46);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.extract-url__error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: #ffb4b4;
+  font-size: 0.74rem;
+  line-height: 1.35;
+}
+
+.extract-url__error svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: #ff9b9b;
+}
+
 .extract-dialog__loading {
   display: flex;
   flex-direction: column;
@@ -6724,6 +6837,10 @@
   .extract-dialog__dropzone {
     min-height: 190px;
     padding: 22px 14px;
+  }
+
+  .extract-url__input {
+    font-size: 16px;
   }
 
   .extract-dialog__summary {
