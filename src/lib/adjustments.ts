@@ -116,3 +116,30 @@ export function adjustSwatches<T extends { hex: string; locked: boolean }>(
     swatch.locked ? swatch : { ...swatch, hex: adjustColor(swatch.hex, offsets) },
   )
 }
+
+export type SwatchAdjustmentOverrides = Readonly<Record<string, string>>
+
+export function hasAdjustmentOverrides(overrides: SwatchAdjustmentOverrides): boolean {
+  return Object.keys(overrides).length > 0
+}
+
+/**
+ * Resolves an adjustment draft for preview or Apply. Locked swatches always
+ * stay unchanged; unlocked swatches use a valid per-swatch manual override
+ * when present, otherwise the global adjustment offsets.
+ */
+export function resolveAdjustedSwatches<
+  T extends { id: string; hex: string; locked: boolean },
+>(
+  swatches: readonly T[],
+  offsets: AdjustmentOffsets,
+  overrides: SwatchAdjustmentOverrides,
+): T[] {
+  return swatches.map((swatch) => {
+    if (swatch.locked) return swatch
+    const rawOverride = overrides[swatch.id]
+    const override = rawOverride !== undefined ? normalizeHex(rawOverride) : null
+    const hex = override ?? adjustColor(swatch.hex, offsets)
+    return hex === swatch.hex ? swatch : { ...swatch, hex }
+  })
+}

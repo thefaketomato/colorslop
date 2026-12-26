@@ -48,11 +48,13 @@ import { useSpaceGenerateGuard } from './hooks/useSpaceGenerateGuard'
 import { useViewportWidth } from './hooks/useViewportWidth'
 import {
   ZERO_ADJUSTMENTS,
-  adjustSwatches,
   hasAdjustmentOffsets,
+  hasAdjustmentOverrides,
+  resolveAdjustedSwatches,
   type AdjustmentOffsets,
 } from './lib/adjustments'
 import { isChromaticHex, resolveHarmonyAnchor } from './lib/anchor'
+import { hsvToHex, type Hsv } from './lib/color'
 import {
   COLOR_VISION_OPTIONS,
   colorVisionLabel,
@@ -145,6 +147,7 @@ function App() {
   const favoritesOpen = openSidebar === 'favorites'
   const visionOpen = openSidebar === 'vision'
   const [adjustmentOffsets, setAdjustmentOffsets] = useState<AdjustmentOffsets>(ZERO_ADJUSTMENTS)
+  const [adjustmentOverrides, setAdjustmentOverrides] = useState<Record<string, string>>({})
   // View-only color vision simulation; intentionally UI state only (not
   // persisted, shared, or part of palette undo history).
   const [visionMode, setVisionMode] = useState<ColorVisionMode>('off')
@@ -154,9 +157,11 @@ function App() {
   const sidebarWidth = computeSidebarWidth(viewportWidth)
   const stageWidth = computeStageWidth(viewportWidth, openSidebar !== null)
   const hasAdjustmentDraft =
-    adjustmentsOpen && !allLocked && hasAdjustmentOffsets(adjustmentOffsets)
+    adjustmentsOpen &&
+    !allLocked &&
+    (hasAdjustmentOffsets(adjustmentOffsets) || hasAdjustmentOverrides(adjustmentOverrides))
   const displaySwatches = hasAdjustmentDraft
-    ? adjustSwatches(swatches, adjustmentOffsets)
+    ? resolveAdjustedSwatches(swatches, adjustmentOffsets, adjustmentOverrides)
     : swatches
   const hasAdjustmentChanges =
     hasAdjustmentDraft &&
@@ -239,6 +244,7 @@ function App() {
   )
   const resetAdjustments = useCallback(() => {
     setAdjustmentOffsets(ZERO_ADJUSTMENTS)
+    setAdjustmentOverrides({})
   }, [])
 
   const handleGenerate = useCallback(() => {
@@ -299,12 +305,20 @@ function App() {
     setAdjustmentOffsets(next)
   }, [])
 
+  const handleAdjustmentSwatchChange = useCallback((swatchId: string, next: Hsv) => {
+    const hex = hsvToHex(next.h, next.s, next.v)
+    setAdjustmentOverrides((current) => {
+      if (current[swatchId] === hex) return current
+      return { ...current, [swatchId]: hex }
+    })
+  }, [])
+
   const handleApplyAdjustments = useCallback((): boolean => {
-    const applied = applyAdjustments(adjustmentOffsets)
+    const applied = applyAdjustments(adjustmentOffsets, adjustmentOverrides)
     resetAdjustments()
     if (applied) notify('Adjustments applied')
     return applied
-  }, [applyAdjustments, adjustmentOffsets, notify, resetAdjustments])
+  }, [applyAdjustments, adjustmentOffsets, adjustmentOverrides, notify, resetAdjustments])
 
   const handleVisionSelect = useCallback((mode: ColorVisionMode) => {
     setVisionMode(mode)
@@ -1015,11 +1029,17 @@ function App() {
       {adjustmentsOpen && (
         <PaletteAdjustments
           offsets={adjustmentOffsets}
+          swatches={displaySwatches}
+          pinnedSwatchIds={Object.keys(adjustmentOverrides)}
           swatchCount={swatches.length}
           unlockedCount={unlockedCount}
           allLocked={allLocked}
+          hasDraft={
+            hasAdjustmentOffsets(adjustmentOffsets) || hasAdjustmentOverrides(adjustmentOverrides)
+          }
           hasChanges={hasAdjustmentChanges}
           onChange={handleAdjustmentChange}
+          onSwatchColorChange={handleAdjustmentSwatchChange}
           onApply={handleApplyAdjustments}
           onReset={resetAdjustments}
           onCancel={closeAdjustments}

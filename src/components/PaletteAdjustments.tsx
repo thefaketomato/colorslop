@@ -1,21 +1,33 @@
-import { useCallback, useEffect, useId, useRef } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef } from 'react'
 import type { KeyboardEvent, RefObject } from 'react'
 import { Info, Lock, RotateCcw, X } from 'lucide-react'
 import {
   ADJUSTMENT_LIMITS,
   type AdjustmentOffsets,
 } from '../lib/adjustments'
+import { hexToRgb, rgbToHsv, type Hsv } from '../lib/color'
+import type { Swatch } from '../lib/paletteState'
+import {
+  ColorMapChart,
+  ColorMapLegend,
+  type ColorMapMarker,
+} from './ColorMap'
 
 /** DOM id shared with the toolbar trigger's aria-controls. */
 export const ADJUSTMENTS_SIDEBAR_ID = 'palette-adjustments-sidebar'
 
 interface PaletteAdjustmentsProps {
   offsets: AdjustmentOffsets
+  /** Preview swatches (committed colors plus the active adjustment draft). */
+  swatches: readonly Swatch[]
+  pinnedSwatchIds: readonly string[]
   swatchCount: number
   unlockedCount: number
   allLocked: boolean
+  hasDraft: boolean
   hasChanges: boolean
   onChange: (offsets: AdjustmentOffsets) => void
+  onSwatchColorChange: (swatchId: string, hsv: Hsv) => void
   onApply: () => boolean
   onReset: () => void
   onCancel: () => void
@@ -179,11 +191,15 @@ function AdjustmentValueInput({
 
 export function PaletteAdjustments({
   offsets,
+  swatches,
+  pinnedSwatchIds,
   swatchCount,
   unlockedCount,
   allLocked,
+  hasDraft,
   hasChanges,
   onChange,
+  onSwatchColorChange,
   onApply,
   onReset,
   onCancel,
@@ -191,13 +207,23 @@ export function PaletteAdjustments({
 }: PaletteAdjustmentsProps) {
   const baseId = useId()
   const titleId = `${baseId}-title`
+  const mapHeadingId = `${baseId}-map-heading`
+  const mapHintId = `${baseId}-map-hint`
   const panelRef = useRef<HTMLElement>(null)
 
-  const hasDraft =
-    offsets.hue !== 0 ||
-    offsets.saturation !== 0 ||
-    offsets.brightness !== 0 ||
-    offsets.temperature !== 0
+  const pinnedIds = useMemo(() => new Set(pinnedSwatchIds), [pinnedSwatchIds])
+  const mapMarkers = useMemo<ColorMapMarker[]>(
+    () =>
+      swatches.map((swatch, index) => ({
+        id: swatch.id,
+        hex: swatch.hex,
+        label: index + 1,
+        hsv: rgbToHsv(hexToRgb(swatch.hex)),
+        locked: swatch.locked,
+        pinned: pinnedIds.has(swatch.id),
+      })),
+    [pinnedIds, swatches],
+  )
   const lockedCount = Math.max(0, swatchCount - unlockedCount)
 
   // Focus the scrollable panel when it opens; shortcuts still work while the
@@ -336,6 +362,31 @@ export function PaletteAdjustments({
             </p>
           )
         )}
+
+        <section className="insights-section adjustments-map" aria-labelledby={mapHeadingId}>
+          <div className="insights-section__head">
+            <h3 id={mapHeadingId} className="insights-section__title">
+              Color map
+            </h3>
+            <span className="insights-section__meta">HSV</span>
+          </div>
+          <div className="insights-color-map">
+            <ColorMapChart
+              markers={mapMarkers}
+              label="Palette color map. Drag a numbered dot on the wheel to change hue and saturation, or on the value scale to change brightness."
+              editable={!allLocked}
+              onChange={onSwatchColorChange}
+              describedBy={mapHintId}
+            />
+            <p id={mapHintId} className="insights-color-map__note">
+              Drag a numbered dot on the wheel to change hue and saturation, or on the value
+              scale to change brightness. Arrow keys adjust a focused dot (Shift moves faster).
+              Dragged colors stay fixed while sliders move the rest; Reset clears everything.
+              {allLocked ? ' All colors are locked.' : ''}
+            </p>
+          </div>
+          <ColorMapLegend markers={mapMarkers} label="Palette color map values" showStates />
+        </section>
 
         <div className="adjustments-controls">
           {CONTROLS.map((control) => {

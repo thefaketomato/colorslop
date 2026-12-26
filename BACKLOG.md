@@ -54,6 +54,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [F-18](#f-18--improve-palette-generation-aesthetic-quality) | Feature | P1 | Done | Improve palette generation aesthetic quality |
 | [F-19](#f-19--extract-colors-from-an-image-url) | Feature | P2 | Done | Extract colors from an image URL |
 | [F-20](#f-20--color-map-in-palette-insights) | Feature | P2 | Done | Color map in palette insights |
+| [F-21](#f-21--editable-color-maps-in-adjustments-and-color-editor) | Feature | P2 | Done | Editable color maps in adjustments and color editor |
 | [Q-03](#q-03--publish-the-project-on-github) | Quality | P2 | Done | Publish the project on GitHub |
 | [Q-04](#q-04--set-up-github-pages-deployment) | Quality | P2 | Done | Set up GitHub Pages deployment |
 
@@ -347,6 +348,18 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 - **Panel review/trims:** removed the redundant **Colors** tile, the generator-specific **Hue families** tile, and the spacing-target pass/fail tile/verdict from the Statistics section; kept **Lightness**, **Average chroma**, **Hue spread**, the closest-pair ΔE_OK card, and the amber near-duplicate warning. The pair contrast matrix now sits in a closed-by-default `<details>` disclosure showing `n × n` (still scrollable/accessible when opened). Color map → Contrast → Statistics order, clear HSV vs OKLCH/OKLab labels.
 - **Report/docs:** `formatInsightsReport` adds a `## Color map (HSV)` list and retains the trimmed generator diagnostics (chromatic/neutral counts, hue family coverage, spacing target). README/AGENTS updated.
 - **Coverage/verification:** extended `insights.test.ts` (HSV positions, wheel geometry, report lines) and `AppInsights.test.tsx` (chart roles/dots/tooltips, legend, live updates, collapsed matrix, trimmed labels, report). Verified in Chromium at desktop sidebar width and 360px 16-color drawer with no horizontal overflow.
+
+---
+
+### F-21 · Editable color maps in adjustments and color editor
+
+**Priority:** P2 · **Status:** Done (2026-12-25)
+
+**Delivered**
+- **Shared editable `ColorMapChart` (`ColorMap.tsx`, `src/lib/colorMap.ts`):** refactored the insights chart into reusable read-only (`role="img"`, static dots) and editable (`role="group"`, stable-ID button dots) modes. Editable dots support Pointer Events with pointer capture, relative wheel/value drag deltas (no pickup jump for collision-nudged dots, preserved hue/saturation while passing through black/center), `.is-dragging` active positioning, locked (`is-locked`) and pinned (`is-pinned`) styling, tooltips/accessibility labels, and keyboard control (wheel arrows hue/saturation; value arrows value + Home/End; Shift = 15, default 5). Pure helpers cover `roundHsv`, wheel pointer vectors, absolute/relative wheel drags, and value-track mapping/clamping. `ColorMapLegend` renders numbered swatches, hex, HSV values, and optional `Locked`/`Edited` state tags.
+- **Palette adjustments:** added the editable **Color map** section above the Hue/Saturation/Brightness/Temperature controls. App adjustment draft now includes `adjustmentOverrides` keyed by swatch ID alongside global `offsets`; pure `resolveAdjustedSwatches` resolves locks → override → `adjustColor(offsets)`, and `usePalette.applyAdjustments(offsets, overrides)` commits the combined result in one undo/history step. Individually dragged swatches are pinned: later slider changes move only unpinned colors, while Reset clears offsets and overrides. Locked swatches remain non-interactive and tagged; live preview stays URL/storage/undo-free until Apply; all existing Cancel/Esc/reset behavior applies to overrides too.
+- **Color editor:** added a full-width editable single-color **Color map** section below the preview and above the ramp/channels grid, with wheel/value dot dragging, surface click/drag repositioning, H/S/V readout pills, hint text, and keyboard support. It flows through the existing draft HSV/hex setter so hex input, RGB/HSV controls, preview, ramp selection, dirty state, Reset, and Apply stay in sync, preserving hue/saturation through neutral values across drags.
+- **Coverage/verification:** new `colorMap.test.ts`; updated `adjustments.test.ts`, `AppAdjustments.test.tsx`, and `AppColorEditor.test.tsx` for geometry, dragging, pinning, locks, keyboard/focus, Reset/Cancel/Apply/undo. Verified in Chromium at desktop and 360px mobile widths (no horizontal overflow in the adjustments drawer and color editor; wheel/value drags, pinned slider behavior, background surface clicks, and keyboard edits work in a real browser). README/AGENTS updated.
 
 ---
 

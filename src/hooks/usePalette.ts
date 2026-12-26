@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { HISTORY_STORAGE_KEY, PALETTE_LIMITS, STORAGE_KEY } from '../config'
-import { adjustSwatches, type AdjustmentOffsets } from '../lib/adjustments'
+import {
+  resolveAdjustedSwatches,
+  type AdjustmentOffsets,
+  type SwatchAdjustmentOverrides,
+} from '../lib/adjustments'
 import {
   isChromaticHex,
   isValidAnchorIndex,
@@ -410,11 +414,13 @@ export function usePalette(preferences: GenerationPreferences = DEFAULT_PREFEREN
    * no-op snapshot or history entry is recorded.
    */
   const applyAdjustments = useCallback(
-    (offsets: AdjustmentOffsets): boolean => {
+    (offsets: AdjustmentOffsets, overrides: SwatchAdjustmentOverrides = {}): boolean => {
       const latest = latestRef.current
       if (latest.swatches.every((swatch) => swatch.locked)) return false
 
-      const adjusted = adjustSwatches(latest.swatches, offsets).map((swatch) => swatch.hex)
+      const adjusted = resolveAdjustedSwatches(latest.swatches, offsets, overrides).map(
+        (swatch) => swatch.hex,
+      )
       if (adjusted.every((hex, index) => hex === latest.swatches[index].hex)) return false
 
       dispatch({ type: 'applyColors', colors: adjusted })

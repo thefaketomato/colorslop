@@ -9,6 +9,8 @@ import {
   adjustPalette,
   adjustSwatches,
   hasAdjustmentOffsets,
+  hasAdjustmentOverrides,
+  resolveAdjustedSwatches,
   type AdjustmentOffsets,
 } from './adjustments'
 import { hexToOklch, hueDistance } from './oklch'
@@ -165,5 +167,32 @@ describe('adjustPalette and adjustSwatches', () => {
     expect(result[2].hex).toBe('#3357FF')
     expect(result[1].hex).toBe(adjustColor('#33FF57', offsets))
     expect(result[3].hex).toBe(adjustColor('#FFD166', offsets))
+  })
+
+  it('resolves manual overrides with lock protection, validation, and offset fallback', () => {
+    const swatches = [
+      { id: 'a', hex: '#FF5733', locked: false },
+      { id: 'b', hex: '#33FF57', locked: false },
+      { id: 'c', hex: '#3357FF', locked: true },
+      { id: 'd', hex: '#FFD166', locked: false },
+    ]
+    const offsets = withOffsets({ hue: 45, brightness: 10 })
+    const resolved = resolveAdjustedSwatches(swatches, offsets, {
+      a: '#abcdef',
+      b: 'not-a-color',
+      c: '#000000',
+    })
+
+    expect(resolved[0]).toMatchObject({ hex: '#ABCDEF' })
+    expect(resolved[1].hex).toBe(adjustColor('#33FF57', offsets))
+    expect(resolved[2]).toBe(swatches[2])
+    expect(resolved[3].hex).toBe(adjustColor('#FFD166', offsets))
+    expect(resolved[0]).not.toBe(swatches[0])
+
+    expect(hasAdjustmentOverrides({})).toBe(false)
+    expect(hasAdjustmentOverrides({ a: '#ABCDEF' })).toBe(true)
+
+    const unchanged = resolveAdjustedSwatches(swatches, ZERO_ADJUSTMENTS, { d: '#FFD166' })
+    expect(unchanged[3]).toBe(swatches[3])
   })
 })

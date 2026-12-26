@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { ADJUSTMENTS_SIDEBAR_ID } from './components/PaletteAdjustments'
-import { STORAGE_KEY } from './config'
+import { HISTORY_STORAGE_KEY, STORAGE_KEY } from './config'
+import { hexToRgb, hsvToHex, rgbToHsv, type Hsv } from './lib/color'
+import { roundHsv } from './lib/colorMap'
 import {
   ZERO_ADJUSTMENTS,
   adjustColor,
@@ -60,7 +62,46 @@ beforeEach(() => {
 afterEach(() => {
   Reflect.deleteProperty(navigator, 'clipboard')
   Reflect.deleteProperty(document, 'execCommand')
+  vi.restoreAllMocks()
 })
+
+function mockMapRects(panel: HTMLElement): void {
+  const wheel = panel.querySelector('.insights-wheel') as HTMLElement
+  vi.spyOn(wheel, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 200,
+    height: 200,
+    right: 200,
+    bottom: 200,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  } as DOMRect)
+  const valuePlot = panel.querySelector('.insights-value-scale__plot') as HTMLElement
+  vi.spyOn(valuePlot, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 60,
+    height: 200,
+    right: 60,
+    bottom: 200,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  } as DOMRect)
+}
+
+function mapLegendItems(panel: HTMLElement): HTMLElement[] {
+  return within(within(panel).getByRole('list', { name: 'Palette color map values' })).getAllByRole(
+    'listitem',
+  )
+}
+
+function steppedHsvHex(hex: string, patch: (hsv: Hsv) => Hsv): string {
+  const next = roundHsv(patch(rgbToHsv(hexToRgb(hex))))
+  return hsvToHex(next.h, next.s, next.v)
+}
 
 describe('palette adjustments sidebar', () => {
   it('opens as an accessible panel, previews live without syncing, and commits one undo entry on Apply', async () => {
@@ -165,6 +206,274 @@ describe('palette adjustments sidebar', () => {
     expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}').colors).toEqual(original)
     expect(screen.getByRole('button', { name: 'Undo last change' })).toBeDisabled()
     expect(getAdjustmentsPanel()).toBeInTheDocument()
+  })
+
+  it('shows the editable color map above the controls and drags wheel/value dots', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(3)
+    const storageBefore = window.localStorage.getItem(STORAGE_KEY)
+    const searchBefore = window.location.search
+    const historyBefore = window.localStorage.getItem(HISTORY_STORAGE_KEY)
+
+    await user.click(getAdjustmentsTrigger())
+    const panel = getAdjustmentsPanel()
+    const mapHeading = within(panel).getByRole('heading', { name: 'Color map', level: 3 })
+    const hueSlider = within(panel).getByRole('slider', { name: 'Hue' })
+    expect(mapHeading.compareDocumentPosition(hueSlider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(
+      within(panel).getByText(/Dragged colors stay fixed while sliders move the rest/),
+    ).toBeInTheDocument()
+
+    const map = within(panel).getByRole('group', { name: /Palette color map/ })
+    expect(within(map).getAllByRole('button')).toHaveLength(6)
+    const wheelOne = within(map).getByRole('button', {
+      name: /Color 1 #FF0000 on color wheel — hue 0°, saturation 100%/,
+    })
+    const valueOne = within(map).getByRole('button', {
+      name: /Color 1 #FF0000 on value scale — value 100%/,
+    })
+    expect(within(map).getByRole('button', { name: /Color 2 #00FF00 on color wheel — hue 120°/ })).toBeInTheDocument()
+    expect(mapLegendItems(panel)[0]).toHaveTextContent('H 0° S 100% V 100%')
+
+    mockMapRects(panel)
+
+    // Drag red around the wheel to hue 90° at full saturation/value.
+    fireEvent.pointerDown(wheelOne, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: 0,
+      clientX: 100,
+      clientY: 0,
+    })
+    expect(wheelOne).toHaveClass('is-dragging')
+    fireEvent.pointerMove(wheelOne, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      clientX: 200,
+      clientY: 100,
+    })
+    fireEvent.pointerUp(wheelOne, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      clientX: 200,
+      clientY: 100,
+    })
+    const afterWheel = hsvToHex(90, 100, 100)
+    expect(getHexes()).toEqual([afterWheel, original[1], original[2]])
+    expect(within(map).getByRole('button', { name: /Color 1 #80FF00 on color wheel — hue 90°, saturation 100%/ })).toBeInTheDocument()
+    expect(within(map).getByRole('button', { name: /Color 1 #80FF00 on value scale — value 100%/ })).toBeInTheDocument()
+    expect(mapLegendItems(panel)[0]).toHaveTextContent('Edited')
+    expect(mapLegendItems(panel)[0]).toHaveTextContent('H 90° S 100% V 100%')
+
+    // Draft only: palette URL/storage/history and undo remain untouched.
+    expect(window.location.search).toBe(searchBefore)
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBe(storageBefore)
+    expect(window.localStorage.getItem(HISTORY_STORAGE_KEY)).toBe(historyBefore)
+    expect(screen.getByRole('button', { name: 'Undo last change' })).toBeDisabled()
+    expect(within(panel).getByRole('button', { name: 'Apply' })).toBeEnabled()
+    expect(within(panel).getByRole('button', { name: 'Reset' })).toBeEnabled()
+
+    // Drag the value dot down by 90px of the 180px usable track: 100% → 50%.
+    const valueOneAt50 = within(map).getByRole('button', {
+      name: /Color 1 #80FF00 on value scale — value 100%/,
+    })
+    fireEvent.pointerDown(valueOneAt50, {
+      pointerId: 2,
+      pointerType: 'mouse',
+      button: 0,
+      clientX: 30,
+      clientY: 10,
+    })
+    fireEvent.pointerMove(valueOneAt50, {
+      pointerId: 2,
+      pointerType: 'mouse',
+      clientX: 30,
+      clientY: 100,
+    })
+    fireEvent.pointerUp(valueOneAt50, {
+      pointerId: 2,
+      pointerType: 'mouse',
+      clientX: 30,
+      clientY: 100,
+    })
+    const afterValue = hsvToHex(90, 100, 50)
+    expect(getHexes()).toEqual([afterValue, original[1], original[2]])
+    expect(within(map).getByRole('button', { name: new RegExp(`Color 1 ${afterValue} on color wheel — hue 90°, saturation 100%`) })).toBeInTheDocument()
+
+    // Dragging through black mid-drag preserves hue/saturation when dragging back.
+    const valueAt50 = within(map).getByRole('button', {
+      name: new RegExp(`Color 1 ${afterValue} on value scale — value 50%`),
+    })
+    fireEvent.pointerDown(valueAt50, {
+      pointerId: 3,
+      pointerType: 'mouse',
+      button: 0,
+      clientX: 30,
+      clientY: 100,
+    })
+    fireEvent.pointerMove(valueAt50, {
+      pointerId: 3,
+      pointerType: 'mouse',
+      clientX: 30,
+      clientY: 400,
+    })
+    expect(getHexes()[0]).toBe('#000000')
+    fireEvent.pointerMove(valueAt50, {
+      pointerId: 3,
+      pointerType: 'mouse',
+      clientX: 30,
+      clientY: 100,
+    })
+    expect(getHexes()[0]).toBe(afterValue)
+    fireEvent.pointerUp(valueAt50, {
+      pointerId: 3,
+      pointerType: 'mouse',
+      clientX: 30,
+      clientY: 100,
+    })
+
+    // Reset clears the individual override.
+    await user.click(within(panel).getByRole('button', { name: 'Reset' }))
+    expect(getHexes()).toEqual(original)
+    expect(within(panel).getByRole('button', { name: 'Reset' })).toBeDisabled()
+    expect(within(panel).getByRole('button', { name: 'Apply' })).toBeDisabled()
+    expect(mapLegendItems(panel)[0]).not.toHaveTextContent('Edited')
+    expect(valueOne).toHaveAccessibleName(/Color 1 #FF0000 on value scale — value 100%/)
+  })
+
+  it('pins dragged colors against sliders and applies a combined draft with locked swatches', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(4)
+    await user.click(screen.getByRole('button', { name: 'Lock color #00FF00' }))
+    await user.click(getAdjustmentsTrigger())
+    const panel = getAdjustmentsPanel()
+    mockMapRects(panel)
+
+    const map = within(panel).getByRole('group', { name: /Palette color map/ })
+    // Locked swatch: no interactive dots, but shown and tagged in the legend.
+    expect(within(map).queryByRole('button', { name: /Color 2 #00FF00/ })).toBeNull()
+    expect(within(map).getAllByRole('button')).toHaveLength(6)
+    expect(mapLegendItems(panel)[1]).toHaveTextContent('Locked')
+
+    // Drag color 1 to hue 90° (red → #80FF00 at full sat/value).
+    const wheelOne = within(map).getByRole('button', {
+      name: /Color 1 #FF0000 on color wheel — hue 0°, saturation 100%/,
+    })
+    fireEvent.pointerDown(wheelOne, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: 0,
+      clientX: 100,
+      clientY: 0,
+    })
+    fireEvent.pointerMove(wheelOne, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      clientX: 200,
+      clientY: 100,
+    })
+    fireEvent.pointerUp(wheelOne, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      clientX: 200,
+      clientY: 100,
+    })
+    const pinnedColor = hsvToHex(90, 100, 100)
+
+    // Moving global Hue now changes only the unpinned unlocked colors.
+    fireEvent.change(within(panel).getByRole('slider', { name: 'Hue' }), {
+      target: { value: '60' },
+    })
+    const expected = [
+      pinnedColor,
+      original[1],
+      adjustColor(original[2], offsets({ hue: 60 })),
+      adjustColor(original[3], offsets({ hue: 60 })),
+    ]
+    expect(getHexes()).toEqual(expected)
+    expect(mapLegendItems(panel)[0]).toHaveTextContent('Edited')
+    expect(mapLegendItems(panel)[1]).toHaveTextContent('Locked')
+    expect(
+      within(map).getByRole('button', { name: new RegExp(`Color 1 ${pinnedColor} on color wheel — hue 90°, saturation 100%`) }),
+    ).toBeInTheDocument()
+    expect(
+      within(map).getByRole('button', { name: /Color 3 .* on color wheel/ }).getAttribute('aria-label'),
+    ).not.toBe('Color 3 #0000FF on color wheel — hue 240°, saturation 100%')
+
+    // Keyboard arrows edit a focused marker and keep focus through re-renders.
+    const valueThree = within(map).getByRole('button', { name: /Color 3 .* on value scale/ })
+    const beforeThree = getHexes()[2]
+    const beforeThreeHsv = rgbToHsv(hexToRgb(beforeThree))
+    const expectedThreeHsv = roundHsv({ ...beforeThreeHsv, v: beforeThreeHsv.v - 5 })
+    const expectedThree = hsvToHex(expectedThreeHsv.h, expectedThreeHsv.s, expectedThreeHsv.v)
+    valueThree.focus()
+    fireEvent.keyDown(valueThree, { key: 'ArrowDown' })
+    expect(valueThree).toHaveFocus()
+    expect(getHexes()[2]).toBe(expectedThree)
+    expect(
+      within(map).getByRole('button', {
+        name: new RegExp(`Color 3 ${expectedThree} on value scale — value ${expectedThreeHsv.v}%`),
+      }),
+    ).toBe(valueThree)
+
+    // Apply commits the pinned color + slider result + untouched locked swatch together.
+    const beforeApply = getHexes()
+    const historyBefore = window.localStorage.getItem(HISTORY_STORAGE_KEY)
+    await user.click(within(panel).getByRole('button', { name: 'Apply' }))
+    expect(getHexes()).toEqual(beforeApply)
+    expect(screen.getByText('Adjustments applied')).toBeInTheDocument()
+    expect(getAdjustmentsPanel()).toBeInTheDocument()
+    expect(window.localStorage.getItem(HISTORY_STORAGE_KEY)).not.toBe(historyBefore)
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}').locked).toEqual([
+      false,
+      true,
+      false,
+      false,
+    ])
+
+    // One undo reverts the whole adjustment session but keeps the lock.
+    await user.click(screen.getByRole('button', { name: 'Undo last change' }))
+    expect(getHexes()).toEqual(original)
+    expect(screen.getByRole('button', { name: 'Unlock color #00FF00' })).toBeInTheDocument()
+  })
+
+  it('supports keyboard hue/saturation/value editing on map dots', async () => {
+    const user = userEvent.setup()
+    const original = renderWithPalette(3)
+    await user.click(getAdjustmentsTrigger())
+    const panel = getAdjustmentsPanel()
+    const map = within(panel).getByRole('group', { name: /Palette color map/ })
+
+    const wheelTwo = within(map).getByRole('button', {
+      name: /Color 2 #00FF00 on color wheel — hue 120°, saturation 100%/,
+    })
+    wheelTwo.focus()
+    const afterHue = steppedHsvHex('#00FF00', (hsv) => ({ ...hsv, h: hsv.h + 5 }))
+    fireEvent.keyDown(wheelTwo, { key: 'ArrowRight' })
+    expect(wheelTwo).toHaveFocus()
+    expect(getHexes()[1]).toBe(afterHue)
+    const afterSaturation = steppedHsvHex(afterHue, (hsv) => ({ ...hsv, s: hsv.s - 15 }))
+    fireEvent.keyDown(wheelTwo, { key: 'ArrowDown', shiftKey: true })
+    expect(getHexes()[1]).toBe(afterSaturation)
+
+    const valueTwo = within(map).getByRole('button', { name: /Color 2 .* on value scale — value 100%/ })
+    valueTwo.focus()
+    const afterValueStep = steppedHsvHex(afterSaturation, (hsv) => ({ ...hsv, v: hsv.v - 5 }))
+    fireEvent.keyDown(valueTwo, { key: 'ArrowDown' })
+    expect(getHexes()[1]).toBe(afterValueStep)
+    expect(valueTwo).toHaveFocus()
+
+    // Home jumps to 0 (black), which drops hue/saturation from the hex draft.
+    fireEvent.keyDown(valueTwo, { key: 'Home' })
+    expect(getHexes()[1]).toBe('#000000')
+    expect(valueTwo).toHaveFocus()
+    // From black, End reaches white because the neutral draft has no hue/sat memory.
+    fireEvent.keyDown(valueTwo, { key: 'End' })
+    expect(getHexes()[1]).toBe('#FFFFFF')
+
+    // Cancel discards all edits without touching committed palette state.
+    await user.click(within(panel).getByRole('button', { name: 'Cancel' }))
+    expect(getHexes()).toEqual(original)
   })
 
   it('supports keyboard arrow/Home/End adjustment, Cancel, close, and Escape without history', async () => {

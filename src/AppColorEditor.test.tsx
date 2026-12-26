@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { HISTORY_STORAGE_KEY, STORAGE_KEY } from './config'
-import { contrastRatio } from './lib/color'
+import { contrastRatio, hsvToHex } from './lib/color'
 import { buildRamp, formatRampText } from './lib/ramps'
 
 const BASE_PALETTE = ['#FF0000', '#00FF00', '#0000FF']
@@ -67,7 +67,35 @@ beforeEach(() => {
 afterEach(() => {
   Reflect.deleteProperty(navigator, 'clipboard')
   Reflect.deleteProperty(document, 'execCommand')
+  vi.restoreAllMocks()
 })
+
+function mockEditorMapRects(dialog: HTMLElement): void {
+  const wheel = dialog.querySelector('.insights-wheel') as HTMLElement
+  vi.spyOn(wheel, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 200,
+    height: 200,
+    right: 200,
+    bottom: 200,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  } as DOMRect)
+  const valuePlot = dialog.querySelector('.insights-value-scale__plot') as HTMLElement
+  vi.spyOn(valuePlot, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 60,
+    height: 200,
+    right: 60,
+    bottom: 200,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  } as DOMRect)
+}
 
 describe('unified color editor', () => {
   it('opens from one swatch action with a 50–900 ramp and copies colors without touching the palette', async () => {
@@ -518,6 +546,227 @@ describe('unified color editor', () => {
     const reopened = getEditorDialog()
     expect(within(reopened).getByRole('button', { name: 'Apply color' })).toBeDisabled()
     expect(within(reopened).getByRole('button', { name: 'Reset' })).toBeDisabled()
+  })
+
+  it('edits the draft color by dragging the map wheel/value dots and syncs all controls', async () => {
+    const user = userEvent.setup()
+    renderWithPalette()
+    const original = getHexes()
+    await user.click(getEditorTrigger('#FF0000'))
+    const dialog = getEditorDialog()
+
+    expect(within(dialog).getByRole('heading', { name: 'Color map', level: 3 })).toBeInTheDocument()
+    const map = within(dialog).getByRole('group', { name: /Color map for the current draft color/ })
+    const readout = within(dialog).getByLabelText('Current HSV values')
+    expect(readout).toHaveTextContent(/H\s*0°\s*S\s*100%\s*V\s*100%/)
+    expect(
+      within(map).getByRole('button', { name: 'Current color #FF0000 on color wheel — hue 0°, saturation 100%' }),
+    ).toBeInTheDocument()
+    expect(
+      within(map).getByRole('button', { name: 'Current color #FF0000 on value scale — value 100%' }),
+    ).toBeInTheDocument()
+    mockEditorMapRects(dialog)
+
+    // Drag the wheel dot from red/top to hue 90° at the rim.
+    const wheelDot = within(map).getByRole('button', {
+      name: 'Current color #FF0000 on color wheel — hue 0°, saturation 100%',
+    })
+    fireEvent.pointerDown(wheelDot, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: 0,
+      clientX: 100,
+      clientY: 0,
+    })
+    expect(wheelDot).toHaveClass('is-dragging')
+    fireEvent.pointerMove(wheelDot, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      clientX: 200,
+      clientY: 100,
+    })
+    fireEvent.pointerUp(wheelDot, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      clientX: 200,
+      clientY: 100,
+    })
+    const afterWheel = hsvToHex(90, 100, 100)
+    const hexInput = within(dialog).getByRole('textbox', { name: 'Hex' })
+    expect(hexInput).toHaveValue(afterWheel)
+    expect(readout).toHaveTextContent(/H\s*90°\s*S\s*100%\s*V\s*100%/)
+    expect(
+      within(map).getByRole('button', {
+        name: `Current color ${afterWheel} on color wheel — hue 90°, saturation 100%`,
+      }),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Apply color' })).toBeEnabled()
+    expect(original).toEqual(['#FF0000', '#00FF00', '#0000FF'])
+
+    // Existing HSV sliders and numeric fields reflect the map edit.
+    await user.click(within(dialog).getByRole('tab', { name: 'HSV' }))
+    expect(within(dialog).getByRole('slider', { name: 'Hue' })).toHaveValue('90')
+    expect(within(dialog).getByRole('slider', { name: 'Saturation' })).toHaveValue('100')
+    expect(within(dialog).getByRole('slider', { name: 'Value' })).toHaveValue('100')
+
+    // Drag the value dot down to 50%.
+    const valueDot = within(map).getByRole('button', {
+      name: `Current color ${afterWheel} on value scale — value 100%`,
+    })
+    fireEvent.pointerDown(valueDot, {
+      pointerId: 2,
+      pointerType: 'mouse',
+      button: 0,
+      clientX: 30,
+      clientY: 10,
+    })
+    fireEvent.pointerMove(valueDot, {
+      pointerId: 2,
+      pointerType: 'mouse',
+      clientX: 30,
+      clientY: 100,
+    })
+    fireEvent.pointerUp(valueDot, {
+      pointerId: 2,
+      pointerType: 'mouse',
+      clientX: 30,
+      clientY: 100,
+    })
+    const afterValue = hsvToHex(90, 100, 50)
+    expect(hexInput).toHaveValue(afterValue)
+    expect(within(dialog).getByRole('slider', { name: 'Value' })).toHaveValue('50')
+    expect(readout).toHaveTextContent(/H\s*90°\s*S\s*100%\s*V\s*50%/)
+
+    // Dragging to black and releasing remembers hue/saturation for the next drag.
+    const valueDotAt50 = within(map).getByRole('button', {
+      name: `Current color ${afterValue} on value scale — value 50%`,
+    })
+    fireEvent.pointerDown(valueDotAt50, {
+      pointerId: 3,
+      pointerType: 'mouse',
+      button: 0,
+      clientX: 30,
+      clientY: 100,
+    })
+    fireEvent.pointerMove(valueDotAt50, {
+      pointerId: 3,
+      pointerType: 'mouse',
+      clientX: 30,
+      clientY: 400,
+    })
+    fireEvent.pointerUp(valueDotAt50, {
+      pointerId: 3,
+      pointerType: 'mouse',
+      clientX: 30,
+      clientY: 400,
+    })
+    expect(hexInput).toHaveValue('#000000')
+    expect(readout).toHaveTextContent(/H\s*90°\s*S\s*100%\s*V\s*0%/)
+
+    const blackValueDot = within(map).getByRole('button', {
+      name: 'Current color #000000 on value scale — value 0%',
+    })
+    fireEvent.pointerDown(blackValueDot, {
+      pointerId: 4,
+      pointerType: 'mouse',
+      button: 0,
+      clientX: 30,
+      clientY: 190,
+    })
+    fireEvent.pointerMove(blackValueDot, {
+      pointerId: 4,
+      pointerType: 'mouse',
+      clientX: 30,
+      clientY: 100,
+    })
+    fireEvent.pointerUp(blackValueDot, {
+      pointerId: 4,
+      pointerType: 'mouse',
+      clientX: 30,
+      clientY: 100,
+    })
+    expect(hexInput).toHaveValue(afterValue)
+
+    // Reset restores the original color and disables Apply.
+    await user.click(within(dialog).getByRole('button', { name: 'Reset' }))
+    expect(hexInput).toHaveValue('#FF0000')
+    expect(readout).toHaveTextContent(/H\s*0°\s*S\s*100%\s*V\s*100%/)
+    expect(within(dialog).getByRole('button', { name: 'Apply color' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Reset' })).toBeDisabled()
+    expect(getHexes()).toEqual(original)
+  })
+
+  it('supports surface dragging, keyboard editing, and applying from the color map', async () => {
+    const user = userEvent.setup()
+    renderWithPalette()
+    await user.click(getEditorTrigger('#FF0000'))
+    const dialog = getEditorDialog()
+    const map = within(dialog).getByRole('group', { name: /Color map for the current draft color/ })
+    const hexInput = within(dialog).getByRole('textbox', { name: 'Hex' })
+    const readout = within(dialog).getByLabelText('Current HSV values')
+    mockEditorMapRects(dialog)
+
+    // Clicking the wheel surface in the editor moves the single color directly.
+    const wheel = dialog.querySelector('.insights-wheel') as HTMLElement
+    fireEvent.pointerDown(wheel, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: 0,
+      clientX: 200,
+      clientY: 100,
+    })
+    fireEvent.pointerUp(wheel, {
+      pointerId: 1,
+      pointerType: 'mouse',
+      clientX: 200,
+      clientY: 100,
+    })
+    expect(hexInput).toHaveValue(hsvToHex(90, 100, 100))
+
+    // Clicking the value scale surface sets value 50% while preserving hue/saturation.
+    const valuePlot = dialog.querySelector('.insights-value-scale__plot') as HTMLElement
+    fireEvent.pointerDown(valuePlot, {
+      pointerId: 2,
+      pointerType: 'mouse',
+      button: 0,
+      clientX: 30,
+      clientY: 100,
+    })
+    fireEvent.pointerUp(valuePlot, {
+      pointerId: 2,
+      pointerType: 'mouse',
+      clientX: 30,
+      clientY: 100,
+    })
+    const baseHex = hsvToHex(90, 100, 50)
+    expect(hexInput).toHaveValue(baseHex)
+
+    // Keyboard arrows adjust the focused markers without losing focus.
+    const wheelDot = within(map).getByRole('button', {
+      name: `Current color ${baseHex} on color wheel — hue 90°, saturation 100%`,
+    })
+    const afterHue = hsvToHex(95, 100, 50)
+    wheelDot.focus()
+    fireEvent.keyDown(wheelDot, { key: 'ArrowRight' })
+    expect(wheelDot).toHaveFocus()
+    expect(hexInput).toHaveValue(afterHue)
+
+    const valueDot = within(map).getByRole('button', {
+      name: `Current color ${afterHue} on value scale — value 50%`,
+    })
+    const afterValue = hsvToHex(95, 100, 45)
+    valueDot.focus()
+    fireEvent.keyDown(valueDot, { key: 'ArrowDown' })
+    expect(valueDot).toHaveFocus()
+    expect(hexInput).toHaveValue(afterValue)
+    expect(readout).toHaveTextContent(/H\s*95°\s*S\s*100%\s*V\s*45%/)
+
+    await user.click(within(dialog).getByRole('button', { name: 'Apply color' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(getHexes()[0]).toBe(afterValue)
+    expect(screen.getByText(`Applied ${afterValue}`)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Undo last change' }))
+    expect(getHexes()[0]).toBe('#FF0000')
   })
 
   it('closes via close, Cancel, Escape/cancel, and backdrop click without changes and pauses shortcuts', async () => {

@@ -22,6 +22,7 @@ import {
   type RampColor,
   type RampStep,
 } from '../lib/ramps'
+import { ColorMapChart, type ColorMapMarker } from './ColorMap'
 
 interface ColorEditorDialogProps {
   swatch: Swatch
@@ -309,6 +310,8 @@ export function ColorEditorDialog({
   const descriptionId = `${baseId}-description`
   const hexId = `${baseId}-hex`
   const hexErrorId = `${baseId}-hex-error`
+  const mapHeadingId = `${baseId}-map-heading`
+  const mapHintId = `${baseId}-map-hint`
   const panelId = `${baseId}-panel`
   const rgbTabId = `${baseId}-tab-rgb`
   const hsvTabId = `${baseId}-tab-hsv`
@@ -412,14 +415,29 @@ export function ColorEditorDialog({
     setHexError(null)
   }
 
-  const handleHsvChange = (channel: HsvChannel, value: number) => {
-    const next: Hsv = {
-      ...hsv,
-      [channel]: channel === 'h' ? wrapHue(value) : clamp(Math.round(value), 0, 100),
-    }
+  const applyHsv = useCallback((next: Hsv) => {
     setHsv(next)
     setDraftHex(hsvToHex(next.h, next.s, next.v))
     setHexError(null)
+  }, [])
+
+  const handleMapChange = useCallback(
+    (_id: string, next: Hsv) => {
+      applyHsv(next)
+    },
+    [applyHsv],
+  )
+
+  const mapMarkers = useMemo<ColorMapMarker[]>(
+    () => [{ id: 'draft', hex: draftHex, hsv }],
+    [draftHex, hsv],
+  )
+
+  const handleHsvChange = (channel: HsvChannel, value: number) => {
+    applyHsv({
+      ...hsv,
+      [channel]: channel === 'h' ? wrapHue(value) : clamp(Math.round(value), 0, 100),
+    })
   }
 
   const handleSelectRamp = useCallback(
@@ -679,6 +697,45 @@ export function ColorEditorDialog({
               <span>Reset</span>
             </button>
           </div>
+
+          <section className="color-editor-section color-editor-map" aria-labelledby={mapHeadingId}>
+            <div className="color-editor-section__header">
+              <h3 id={mapHeadingId} className="color-editor-section__title">
+                Color map
+              </h3>
+              <span className="color-editor-section__meta">HSV · Drag to edit</span>
+            </div>
+            <div className="insights-color-map color-editor-color-map">
+              <ColorMapChart
+                markers={mapMarkers}
+                editable
+                backgroundDrag
+                onChange={handleMapChange}
+                label="Color map for the current draft color. Drag the dot on the wheel to change hue and saturation, or on the value scale to change brightness."
+                describedBy={mapHintId}
+              />
+              <div className="color-editor-color-map__side">
+                <dl className="color-editor-color-map__values" aria-label="Current HSV values">
+                  <div>
+                    <dt>H</dt>
+                    <dd>{hsv.h}°</dd>
+                  </div>
+                  <div>
+                    <dt>S</dt>
+                    <dd>{hsv.s}%</dd>
+                  </div>
+                  <div>
+                    <dt>V</dt>
+                    <dd>{hsv.v}%</dd>
+                  </div>
+                </dl>
+                <p id={mapHintId} className="insights-color-map__note">
+                  Drag the dot around the wheel for hue and saturation, or up and down on the
+                  value scale. Arrow keys adjust the focused dot (Shift moves faster).
+                </p>
+              </div>
+            </div>
+          </section>
 
           <div className="color-editor-layout">
             <section className="color-editor-section color-editor-section--ramp">
