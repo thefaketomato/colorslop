@@ -2,7 +2,7 @@
 
 Future features, bug fixes, and quality work. Shipped items stay here with status `Done` so progress remains visible; new work is added as `Planned` or `Exploring`.
 
-_Last updated: 2026-12-24_
+_Last updated: 2026-12-25_
 
 ## Priorities and statuses
 
@@ -53,6 +53,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [F-17](#f-17--apply-color-vision-filter-and-show-dual-swatch-values) | Feature | P2 | Done | Apply color vision filter and show dual swatch values |
 | [F-18](#f-18--improve-palette-generation-aesthetic-quality) | Feature | P1 | Done | Improve palette generation aesthetic quality |
 | [F-19](#f-19--extract-colors-from-an-image-url) | Feature | P2 | Done | Extract colors from an image URL |
+| [F-20](#f-20--color-map-in-palette-insights) | Feature | P2 | Done | Color map in palette insights |
 | [Q-03](#q-03--publish-the-project-on-github) | Quality | P2 | Done | Publish the project on GitHub |
 | [Q-04](#q-04--set-up-github-pages-deployment) | Quality | P2 | Done | Set up GitHub Pages deployment |
 
@@ -334,6 +335,18 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 - **Direct URL fetch (`src/lib/imageUrl.ts`):** `validateImageUrl` accepts trimmed `http:`/`https:` URLs only (specific empty, malformed, and protocol messages); `filenameFromImageUrl` derives a display name from the URL path; `fetchImageFromUrl` downloads the image directly from its host in the browser with `mode: 'cors'`, `credentials: 'omit'`, `referrerPolicy: 'no-referrer'`, a 30s timeout, abort support, an injectable `fetchImpl`, and the same 25 MB cap enforced via `Content-Length` and a streaming byte-count guard. It validates `Content-Type` (with octet-stream/extension fallback and normalized parameters), returns friendly messages for CORS/network failures, HTTP status errors, non-image links, timeouts, and oversized files, and wraps the blob in a `File` so the existing local decode/extract/marker/Apply pipeline is unchanged. No proxy, backend, or third-party service is used.
 - **Dialog UI (`ExtractImageDialog.tsx`):** added an **Image URL** form (`.extract-url`, `type="url"` input, Load submit button, CORS hint, inline `role="alert"` error) to both the empty/error state and the ready-result state, so users can load or replace the image from a local file or a URL at any time; Enter submits, invalid URLs show inline errors without discarding the current result, fetch/decode failures return to the empty state with the URL preserved for editing, and loading shows the derived filename. `abortRef` + `startJob()` abort in-flight fetches on new local/URL loads, close, and unmount while `jobRef` ignores stale results. URL input is dialog-only and never persisted in palette state, URL/storage, history, favorites, or undo snapshots. Responsive styling fits down to 320px with a 16px input font size on mobile.
 - **Coverage/docs:** new `imageUrl.test.ts` and `AppImageUrl.test.tsx` cover validation, fetch options, CORS/network/HTTP/timeout/abort/size/content-type errors, success + Apply, inline validation keeping the current result, abort on close, and replacing images local→URL→local; README/AGENTS updated with the direct-fetch behavior and CORS limitation. Verified in Chromium against local CORS-enabled and non-CORS servers at desktop and 360px mobile widths, including Apply and local/URL replacement.
+
+---
+
+### F-20 · Color map in palette insights
+
+**Priority:** P2 · **Status:** Done (2026-12-25)
+
+**Delivered**
+- **Color map section (`ColorMap.tsx`):** first section after the panel header shows an HSV color wheel (hue clockwise from red at top, saturation from the white center to the rim) and a vertical black-to-white value scale. Every swatch is a numbered dot filled with its hex and legible `readableInk`; wheel dots at the same hue/saturation fan out deterministically, and value clusters wrap into balanced centered rows (4 columns max, shifted inside 5–95%) so 16-color palettes stay readable. Dots expose tooltips with exact H/S/V, and an accessible `HSV positions` legend lists each numbered swatch, hex, and rounded values. Pure `hsvWheelPoint()` geometry and per-swatch `positions` were added to `analyzePalette()` in `insights.ts`.
+- **Panel review/trims:** removed the redundant **Colors** tile, the generator-specific **Hue families** tile, and the spacing-target pass/fail tile/verdict from the Statistics section; kept **Lightness**, **Average chroma**, **Hue spread**, the closest-pair ΔE_OK card, and the amber near-duplicate warning. The pair contrast matrix now sits in a closed-by-default `<details>` disclosure showing `n × n` (still scrollable/accessible when opened). Color map → Contrast → Statistics order, clear HSV vs OKLCH/OKLab labels.
+- **Report/docs:** `formatInsightsReport` adds a `## Color map (HSV)` list and retains the trimmed generator diagnostics (chromatic/neutral counts, hue family coverage, spacing target). README/AGENTS updated.
+- **Coverage/verification:** extended `insights.test.ts` (HSV positions, wheel geometry, report lines) and `AppInsights.test.tsx` (chart roles/dots/tooltips, legend, live updates, collapsed matrix, trimmed labels, report). Verified in Chromium at desktop sidebar width and 360px 16-color drawer with no horizontal overflow.
 
 ---
 

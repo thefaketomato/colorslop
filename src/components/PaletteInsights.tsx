@@ -1,9 +1,10 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import { Check, CircleAlert, Copy, Info, TriangleAlert, X } from 'lucide-react'
+import { Check, ChevronRight, CircleAlert, Copy, Info, TriangleAlert, X } from 'lucide-react'
 import { useTransientFlag } from '../hooks/useTransientFlag'
 import { copyText } from '../lib/clipboard'
 import type { PaletteSettings } from '../lib/harmonies'
+import { ColorMap } from './ColorMap'
 import {
   NEAR_DUPLICATE_DELTA,
   WCAG_THRESHOLDS,
@@ -195,18 +196,10 @@ export function PaletteInsights({
   }
 
   const copyLabel = copied ? 'Report copied' : copyFailed ? 'Copy failed' : 'Copy report'
-  const spacingName =
-    stats.spacing.harmony === 'auto' ? 'Auto' : harmonyLabel(stats.spacing.harmony)
   const hueSpreadLabel =
     stats.hueSpread === null ? '—' : `${Math.round(stats.hueSpread)}°`
   const hueSpreadDetail =
     stats.hueSpread === null ? 'No chromatic colors' : 'Minimal arc of chromatic hues'
-  const familyValue = stats.familyCoverage
-    ? `${stats.familyCoverage.covered} of ${stats.familyCoverage.total}`
-    : 'Auto'
-  const familyDetail = stats.familyCoverage
-    ? `${harmonyLabel(stats.familyCoverage.harmony)} ${stats.familyCoverage.total === 1 ? 'family' : 'families'}`
-    : 'Varies per generation'
   const nearClosest = stats.nearDuplicatePairs[0]
   const closestLabel = stats.closestPair
     ? `#${stats.closestPair.first + 1} ↔ #${stats.closestPair.second + 1}`
@@ -241,6 +234,8 @@ export function PaletteInsights({
       </header>
 
       <div className="insights-panel__body">
+            <ColorMap positions={data.positions} />
+
             <section className="insights-section" aria-labelledby={contrastHeadingId}>
               <div className="insights-section__head">
                 <h3 id={contrastHeadingId} className="insights-section__title">
@@ -343,14 +338,28 @@ export function PaletteInsights({
                 </div>
               </div>
 
-              <div className="insights-subsection">
-                <h4 className="insights-subtitle">Pair contrast matrix</h4>
-                <div
-                  className="insights-matrix-scroll"
-                  tabIndex={0}
-                  role="region"
-                  aria-label="Pair contrast matrix. Scroll horizontally and vertically for larger palettes."
-                >
+              <details className="insights-matrix-details">
+                <summary className="insights-matrix-details__summary">
+                  <span className="insights-subtitle">Pair contrast matrix</span>
+                  <span className="insights-matrix-details__summary-end">
+                    <span className="insights-matrix-details__count">
+                      {data.count} × {data.count}
+                    </span>
+                    <ChevronRight
+                      size={14}
+                      strokeWidth={2.3}
+                      className="insights-matrix-details__chevron"
+                      aria-hidden="true"
+                    />
+                  </span>
+                </summary>
+                <div className="insights-matrix-details__body">
+                  <div
+                    className="insights-matrix-scroll"
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Pair contrast matrix. Scroll horizontally and vertically for larger palettes."
+                  >
                   <table className="insights-matrix">
                     <caption className="sr-only">
                       WCAG contrast ratios between every pair of palette colors. Rows and columns
@@ -456,7 +465,8 @@ export function PaletteInsights({
                     <span>under {WCAG_THRESHOLDS.aaLarge.toFixed(2)}:1 — fails WCAG AA text</span>
                   </li>
                 </ul>
-              </div>
+                </div>
+              </details>
             </section>
 
             <section className="insights-section" aria-labelledby={statsHeadingId}>
@@ -468,13 +478,6 @@ export function PaletteInsights({
               </div>
 
               <dl className="insights-stats">
-                <div className="insights-stat">
-                  <dt className="insights-stat__label">Colors</dt>
-                  <dd className="insights-stat__value">{stats.count}</dd>
-                  <dd className="insights-stat__sub">
-                    {stats.chromaticCount} chromatic · {stats.neutralCount} neutral
-                  </dd>
-                </div>
                 <div className="insights-stat">
                   <dt className="insights-stat__label">Lightness</dt>
                   <dd className="insights-stat__value">
@@ -494,25 +497,9 @@ export function PaletteInsights({
                   <dd className="insights-stat__value">{hueSpreadLabel}</dd>
                   <dd className="insights-stat__sub">{hueSpreadDetail}</dd>
                 </div>
-                <div className="insights-stat">
-                  <dt className="insights-stat__label">Hue families</dt>
-                  <dd className="insights-stat__value">{familyValue}</dd>
-                  <dd className="insights-stat__sub">{familyDetail}</dd>
-                </div>
-                <div
-                  className={`insights-stat${stats.spacing.passed ? '' : ' insights-stat--warn'}`}
-                >
-                  <dt className="insights-stat__label">Spacing target</dt>
-                  <dd className="insights-stat__value">{stats.spacing.target.toFixed(3)}</dd>
-                  <dd className="insights-stat__sub">
-                    {stats.spacing.passed ? 'Met' : 'Below target'} · {spacingName}
-                  </dd>
-                </div>
               </dl>
 
-              <div
-                className={`insights-spacing${stats.spacing.passed ? ' is-pass' : ' is-warn'}`}
-              >
+              <div className={`insights-spacing${nearClosest ? ' is-warn' : ''}`}>
                 <div className="insights-spacing__head">
                   <span className="insights-spacing__label">Closest pair</span>
                   {stats.closestPair && (
@@ -527,18 +514,6 @@ export function PaletteInsights({
                     ΔE {stats.minDeltaE.toFixed(3)}
                   </span>
                 </div>
-                <p className="insights-spacing__status">
-                  {stats.spacing.passed ? (
-                    <Check size={14} strokeWidth={2.6} aria-hidden="true" />
-                  ) : (
-                    <TriangleAlert size={14} strokeWidth={2.2} aria-hidden="true" />
-                  )}
-                  <span>
-                    {stats.spacing.passed
-                      ? `Meets the ${spacingName} spacing target of ${stats.spacing.target.toFixed(2)}.`
-                      : `Below the ${spacingName} spacing target of ${stats.spacing.target.toFixed(2)}.`}
-                  </span>
-                </p>
                 {nearClosest && (
                   <p className="insights-spacing__near">
                     <TriangleAlert size={13} strokeWidth={2.2} aria-hidden="true" />

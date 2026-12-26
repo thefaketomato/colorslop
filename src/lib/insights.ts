@@ -1,4 +1,11 @@
-import { INK_DARK, contrastRatio, normalizeHex, readableInk } from './color'
+import {
+  INK_DARK,
+  contrastRatio,
+  hexToRgb,
+  normalizeHex,
+  readableInk,
+  rgbToHsv,
+} from './color'
 import { ACHROMATIC_CHROMA, spacingTarget } from './generator'
 import {
   HARMONY_OPTIONS,
@@ -81,11 +88,24 @@ export interface PaletteStats {
   }
 }
 
+export interface SwatchHsvInsight {
+  index: number
+  hex: string
+  /** Hue angle in degrees, 0–360 (0 = red). */
+  hue: number
+  /** Hue saturation percentage, 0–100. */
+  saturation: number
+  /** HSV value (brightness) percentage, 0–100. */
+  value: number
+}
+
 export interface PaletteInsightsData {
   count: number
   colors: string[]
   /** Per-swatch contrast against black/white plus the recommended ink. */
   swatches: SwatchContrastInsight[]
+  /** Per-swatch HSV coordinates for the color wheel and value scale. */
+  positions: SwatchHsvInsight[]
   /** Symmetric matrix of contrast ratios: matrix[row][column]. */
   matrix: number[][]
   /** Unordered pair breakdown (first < second). */
@@ -95,6 +115,20 @@ export interface PaletteInsightsData {
   /** Adjacent pairs (i, i+1) below the 3:1 non-text contrast advisory. */
   adjacentAdvisories: ContrastPairInsight[]
   stats: PaletteStats
+}
+
+/**
+ * Maps an HSV color onto a square color wheel as percentages (0–100).
+ * Hue 0° (red) is at the top and hue increases clockwise; saturation 0% is
+ * the center and 100% is the rim.
+ */
+export function hsvWheelPoint(hue: number, saturation: number): { x: number; y: number } {
+  const angle = (normalizeHue(hue) * Math.PI) / 180
+  const radius = (Math.min(100, Math.max(0, saturation)) / 100) * 50
+  return {
+    x: 50 + radius * Math.sin(angle),
+    y: 50 - radius * Math.cos(angle),
+  }
 }
 
 export function contrastPasses(ratio: number): ContrastPasses {
@@ -236,6 +270,16 @@ export function analyzePalette(
   const colors = hexes.map((hex) => normalizeHex(hex) ?? hex.toUpperCase())
   const count = colors.length
   const oklchColors = colors.map(hexToOklch)
+  const positions: SwatchHsvInsight[] = colors.map((hex, index) => {
+    const hsv = rgbToHsv(hexToRgb(hex))
+    return {
+      index,
+      hex,
+      hue: hsv.h,
+      saturation: hsv.s,
+      value: hsv.v,
+    }
+  })
 
   // Contrast vs black/white and recommended ink per swatch.
   const swatches: SwatchContrastInsight[] = colors.map((hex, index) => {
@@ -347,6 +391,7 @@ export function analyzePalette(
     count,
     colors,
     swatches,
+    positions,
     matrix,
     pairs,
     highest,
@@ -372,6 +417,14 @@ export function formatInsightsReport(
   lines.push(`Harmony: ${harmonyLabel(settings.harmony)}`)
   lines.push(`Mood: ${moodLabel(settings.mood)}`)
   lines.push(`Palette (${data.count}): ${data.colors.join(' ')}`, '')
+
+  lines.push('## Color map (HSV)', '')
+  for (const position of data.positions) {
+    lines.push(
+      `- ${swatchLabel(position.index, position.hex)} — Hue ${Math.round(position.hue)}°, Saturation ${Math.round(position.saturation)}%, Value ${Math.round(position.value)}%`,
+    )
+  }
+  lines.push('')
 
   lines.push('## Contrast (WCAG 2.x)', '')
   if (data.highest) {

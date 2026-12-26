@@ -83,8 +83,33 @@ describe('palette insights sidebar', () => {
     expect(document.querySelector('.app')).toHaveClass('app--insights-open')
     expect(within(sidebar).getByRole('heading', { name: 'Palette insights' })).toBeInTheDocument()
     expect(within(sidebar).getByText('Auto · Auto · 3 colors')).toBeInTheDocument()
+    expect(within(sidebar).getByRole('heading', { name: 'Color map', level: 3 })).toBeInTheDocument()
     expect(within(sidebar).getByRole('heading', { name: 'Contrast', level: 3 })).toBeInTheDocument()
     expect(within(sidebar).getByRole('heading', { name: 'Statistics', level: 3 })).toBeInTheDocument()
+
+    // Color map section is first and shows HSV wheel + value markers and legend.
+    const sections = Array.from(sidebar.querySelectorAll('section.insights-section'))
+    expect(sections[0]).toContainElement(
+      within(sidebar).getByRole('heading', { name: 'Color map', level: 3 }),
+    )
+    const colorMapChart = within(sidebar).getByRole('img', {
+      name: /Color wheel and value scale for 3 colors/,
+    })
+    const wheelDots = colorMapChart.querySelectorAll('.insights-wheel__dot')
+    const valueDots = colorMapChart.querySelectorAll('.insights-value-scale__dot')
+    expect(wheelDots).toHaveLength(3)
+    expect(valueDots).toHaveLength(3)
+    expect(wheelDots[0]).toHaveAttribute('title', '#1 #000000 — H 0°, S 0%, V 0%')
+    expect(wheelDots[1]).toHaveAttribute('title', '#2 #808080 — H 0°, S 0%, V 50%')
+    expect(valueDots[0]).toHaveAttribute('title', '#1 #000000 — H 0°, S 0%, V 0%')
+    const hsvLegend = within(sidebar).getByRole('list', { name: 'HSV positions' })
+    const legendItems = within(hsvLegend).getAllByRole('listitem')
+    expect(legendItems).toHaveLength(3)
+    expect(legendItems[0]).toHaveTextContent('Color 1 #000000')
+    expect(legendItems[0]).toHaveTextContent('H 0° S 0% V 0%')
+    expect(legendItems[1]).toHaveTextContent('Color 2 #808080')
+    expect(legendItems[1]).toHaveTextContent('H 0° S 0% V 50%')
+    expect(legendItems[2]).toHaveTextContent('H 0° S 0% V 100%')
 
     // Highest / lowest contrast cards with explicit normal/large AA/AAA passes.
     const highestCard = within(sidebar)
@@ -128,7 +153,16 @@ describe('palette insights sidebar', () => {
     ).toBeInTheDocument()
     expect(within(grayRow).getByText('Dark')).toBeInTheDocument()
 
-    // Contrast matrix cells expose ratios and full WCAG pass details via ARIA labels.
+    // Contrast matrix is collapsed by default and exposes ratios/pass details when opened.
+    const matrixDetails = within(sidebar)
+      .getByText('Pair contrast matrix')
+      .closest('details') as HTMLDetailsElement
+    expect(matrixDetails).not.toBeNull()
+    expect(matrixDetails).not.toHaveAttribute('open')
+    expect(within(matrixDetails).getByText('3 × 3')).toBeInTheDocument()
+    await user.click(within(sidebar).getByText('Pair contrast matrix'))
+    expect(matrixDetails).toHaveAttribute('open')
+
     const matrixRegion = within(sidebar).getByRole('region', { name: /Pair contrast matrix/ })
     expect(matrixRegion).toHaveAttribute('tabindex', '0')
     expect(
@@ -151,17 +185,21 @@ describe('palette insights sidebar', () => {
     expect(within(legend).getByText(/normal AA\/AAA, large AA\/AAA/)).toBeInTheDocument()
     expect(within(legend).getByText(/large text AA only/)).toBeInTheDocument()
 
-    // Statistics tiles and closest-pair / spacing details.
-    expect(within(sidebar).getByText('0 chromatic · 3 neutral')).toBeInTheDocument()
+    // Statistics tiles and closest-pair details (trimmed to meaningful measures).
+    expect(
+      Array.from(sidebar.querySelectorAll('.insights-stat__label')).map(
+        (element) => element.textContent,
+      ),
+    ).toEqual(['Lightness', 'Average chroma', 'Hue spread'])
     expect(within(sidebar).getByText('0.00–1.00')).toBeInTheDocument()
     expect(within(sidebar).getByText('average 0.53')).toBeInTheDocument()
     expect(within(sidebar).getByText('0.000')).toBeInTheDocument()
     expect(within(sidebar).getAllByText('—').length).toBeGreaterThanOrEqual(1)
     expect(within(sidebar).getByText('No chromatic colors')).toBeInTheDocument()
-    expect(within(sidebar).getByText('Varies per generation')).toBeInTheDocument()
-    expect(within(sidebar).getByText('Met · Auto')).toBeInTheDocument()
+    expect(within(sidebar).queryByText('Hue families')).not.toBeInTheDocument()
+    expect(within(sidebar).queryByText('Spacing target')).not.toBeInTheDocument()
     expect(within(sidebar).getByText('ΔE 0.400')).toBeInTheDocument()
-    expect(within(sidebar).getByText('Meets the Auto spacing target of 0.10.')).toBeInTheDocument()
+    expect(within(sidebar).queryByText(/spacing target/i)).not.toBeInTheDocument()
     expect(within(sidebar).queryByText(/Near-duplicate warning/)).not.toBeInTheDocument()
 
     await user.click(within(sidebar).getByRole('button', { name: 'Close palette insights' }))
@@ -181,17 +219,15 @@ describe('palette insights sidebar', () => {
     expect(
       within(sidebar).getAllByText(formatContrastRatio(contrastRatio('#808080', '#818181'))).length,
     ).toBeGreaterThanOrEqual(1)
-    expect(within(sidebar).getByText('Below target · Monochromatic')).toBeInTheDocument()
-    expect(
-      within(sidebar).getByText('Below the Monochromatic spacing target of 0.06.'),
-    ).toBeInTheDocument()
+    expect(within(sidebar).queryByText(/spacing target/i)).not.toBeInTheDocument()
     expect(
       within(sidebar).getByText(/Near-duplicate warning: 1 pair below ΔE_OK 0\.020/),
     ).toBeInTheDocument()
     expect(within(sidebar).getByText(/closest #1 ↔ #2/)).toBeInTheDocument()
-    expect(within(sidebar).getByText('0 chromatic · 3 neutral')).toBeInTheDocument()
-    expect(within(sidebar).getByText('0 of 1')).toBeInTheDocument()
-    expect(within(sidebar).getByText('Monochromatic family')).toBeInTheDocument()
+    // Trimmed statistics tiles stay out of the panel while the color map remains.
+    expect(within(sidebar).queryByText('Hue families')).not.toBeInTheDocument()
+    expect(within(sidebar).queryByText('Colors', { selector: '.insights-stat__label' })).toBeNull()
+    expect(within(sidebar).getByRole('heading', { name: 'Color map', level: 3 })).toBeInTheDocument()
   })
 
   it('updates live via Space/undo and stays open while other palette controls are used', async () => {
@@ -244,7 +280,10 @@ describe('palette insights sidebar', () => {
       ),
     ).toBeInTheDocument()
     expect(within(sidebar).getAllByRole('rowheader', { name: /#\d+ #/ })).toHaveLength(4)
-    expect(within(sidebar).getByText('4', { selector: '.insights-stat__value' })).toBeInTheDocument()
+    expect(within(sidebar).getByRole('img', { name: /Color wheel and value scale for 4 colors/ })).toBeInTheDocument()
+    expect(
+      within(within(sidebar).getByRole('list', { name: 'HSV positions' })).getAllByRole('listitem'),
+    ).toHaveLength(4)
   })
 
   it('stays open on outside clicks and picker use; Escape closes only the focused layer', async () => {
@@ -360,7 +399,7 @@ describe('palette insights sidebar', () => {
     }
   })
 
-  it('shows explicit harmony coverage and copies a Markdown report', async () => {
+  it('copies a Markdown report with the color map and explicit harmony coverage', async () => {
     const user = userEvent.setup()
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
@@ -376,11 +415,14 @@ describe('palette insights sidebar', () => {
 
     const sidebar = await openInsights(user)
     expect(within(sidebar).getByText('Triadic · Balanced · 5 colors')).toBeInTheDocument()
-    expect(within(sidebar).getByText('3 of 3')).toBeInTheDocument()
-    expect(within(sidebar).getByText('Triadic families')).toBeInTheDocument()
-    expect(
-      within(sidebar).getByText(/^(Meets|Below) the Triadic spacing target of 0\.08\.$/),
-    ).toBeInTheDocument()
+    // Hue families and spacing target stay in the copied report but not the panel.
+    expect(within(sidebar).queryByText('Hue families')).not.toBeInTheDocument()
+    expect(within(sidebar).queryByText(/spacing target/i)).not.toBeInTheDocument()
+    const hsvLegendItems = within(
+      within(sidebar).getByRole('list', { name: 'HSV positions' }),
+    ).getAllByRole('listitem')
+    expect(hsvLegendItems).toHaveLength(5)
+    expect(hsvLegendItems[0]).toHaveTextContent(`Color 1 ${colors[0]}`)
 
     const copyButton = within(sidebar).getByRole('button', { name: 'Copy report' })
     await user.click(copyButton)
@@ -391,6 +433,8 @@ describe('palette insights sidebar', () => {
     expect(report).toContain('Harmony: Triadic')
     expect(report).toContain('Mood: Balanced')
     expect(report).toContain(`Palette (5): ${colors.join(' ')}`)
+    expect(report).toContain('## Color map (HSV)')
+    expect(report).toContain(`- #1 (${colors[0]}) — Hue `)
     expect(report).toContain('## Contrast (WCAG 2.x)')
     expect(report).toContain('## Statistics')
     expect(report).toContain('- Hue family coverage (Triadic): 3 of 3 families')

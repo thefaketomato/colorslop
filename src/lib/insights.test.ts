@@ -11,6 +11,7 @@ import {
   formatContrastRatio,
   formatInsightsReport,
   harmonyLabel,
+  hsvWheelPoint,
   moodLabel,
   tierLongLabel,
   tierShortLabel,
@@ -316,6 +317,47 @@ describe('analyzePalette', () => {
     })
   })
 
+  it('computes per-swatch HSV positions for the color map', () => {
+    const data = analyzePalette(
+      ['#FF0000', '#00FF00', '#0000FF', '#FFFFFF', '#808080', '#000000'],
+      { harmony: 'auto', mood: 'auto' },
+    )
+    expect(data.positions).toHaveLength(6)
+    expect(data.positions[0]).toEqual({
+      index: 0,
+      hex: '#FF0000',
+      hue: 0,
+      saturation: 100,
+      value: 100,
+    })
+    expect(data.positions[1]).toMatchObject({ index: 1, hex: '#00FF00', hue: 120, saturation: 100, value: 100 })
+    expect(data.positions[2]).toMatchObject({ index: 2, hex: '#0000FF', hue: 240, saturation: 100, value: 100 })
+    expect(data.positions[3]).toMatchObject({ hex: '#FFFFFF', saturation: 0, value: 100 })
+    expect(data.positions[4].saturation).toBeCloseTo(0, 6)
+    expect(data.positions[4].value).toBeCloseTo((128 / 255) * 100, 6)
+    expect(data.positions[5]).toMatchObject({ hex: '#000000', saturation: 0, value: 0 })
+  })
+
+  it('maps HSV colors onto wheel coordinates', () => {
+    const expectPoint = (hue: number, saturation: number, x: number, y: number) => {
+      const point = hsvWheelPoint(hue, saturation)
+      expect(point.x).toBeCloseTo(x, 6)
+      expect(point.y).toBeCloseTo(y, 6)
+    }
+    // Hue 0 is at the top, increasing clockwise; saturation 100 sits on the rim.
+    expectPoint(0, 100, 50, 0)
+    expectPoint(90, 100, 100, 50)
+    expectPoint(180, 100, 50, 100)
+    expectPoint(270, 100, 0, 50)
+    expectPoint(360, 100, 50, 0)
+    // Saturation 0 is the center regardless of hue; values are clamped.
+    expectPoint(0, 0, 50, 50)
+    expectPoint(210, 0, 50, 50)
+    expectPoint(90, 50, 75, 50)
+    expectPoint(0, 200, 50, 0)
+    expectPoint(0, -20, 50, 50)
+  })
+
   it('recommends the higher-contrast ink for light and dark swatches', () => {
     const colors = ['#FFD166', '#3357FF', '#FF5733', '#FFFFFF', '#000000']
     const data = analyzePalette(colors, { harmony: 'auto', mood: 'auto' })
@@ -364,6 +406,10 @@ describe('formatInsightsReport', () => {
     expect(report).toContain('Harmony: Triadic')
     expect(report).toContain('Mood: Balanced')
     expect(report).toContain('Palette (3): #000000 #808080 #FFFFFF')
+    expect(report).toContain('## Color map (HSV)')
+    expect(report).toContain('- #1 (#000000) — Hue 0°, Saturation 0%, Value 0%')
+    expect(report).toContain('- #2 (#808080) — Hue 0°, Saturation 0%, Value 50%')
+    expect(report).toContain('- #3 (#FFFFFF) — Hue 0°, Saturation 0%, Value 100%')
     expect(report).toContain('## Contrast (WCAG 2.x)')
     expect(report).toContain('Highest contrast: #1 (#000000) vs #3 (#FFFFFF) — 21.00:1 (AAA)')
     expect(report).toContain('Normal text: AA pass, AAA pass; Large text: AA pass, AAA pass')
