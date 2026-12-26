@@ -209,6 +209,70 @@ describe('palette insights sidebar', () => {
     expect(trigger).toHaveFocus()
   })
 
+  it('draws overlapping colors at exact wheel coordinates and raises legend entries', async () => {
+    const user = userEvent.setup()
+    setUrlPalette(['#808080', '#999999', '#AAAAAA'])
+    render(<App />)
+    const sidebar = await openInsights(user)
+    const chart = within(sidebar).getByRole('img', { name: /Color wheel and value scale/ })
+    const wheelDots = Array.from(chart.querySelectorAll<HTMLElement>('.insights-wheel__dot'))
+    const valueDots = Array.from(chart.querySelectorAll<HTMLElement>('.insights-value-scale__dot'))
+    expect(wheelDots).toHaveLength(3)
+    // All three neutrals sit at the exact center with no rosette offsets.
+    for (const dot of wheelDots) {
+      expect(dot.style.left).toBe('50%')
+      expect(dot.style.top).toBe('50%')
+    }
+
+    const legend = within(sidebar).getByRole('list', { name: 'HSV positions' })
+    const legendButtons = within(legend).getAllByRole('button')
+    expect(legendButtons).toHaveLength(3)
+    expect(legendButtons[0]).toHaveAttribute('aria-pressed', 'false')
+
+    fireEvent.pointerEnter(legendButtons[1])
+    expect(wheelDots[1]).toHaveClass('is-selected')
+    expect(valueDots[1]).toHaveClass('is-selected')
+    expect(legendButtons[1]).toHaveAttribute('aria-pressed', 'true')
+    expect(wheelDots[0]).not.toHaveClass('is-selected')
+    fireEvent.pointerLeave(legendButtons[1])
+    expect(wheelDots[1]).not.toHaveClass('is-selected')
+
+    fireEvent.focus(legendButtons[2])
+    expect(wheelDots[2]).toHaveClass('is-selected')
+    expect(legendButtons[2]).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.blur(legendButtons[2])
+    expect(wheelDots[2]).not.toHaveClass('is-selected')
+
+    await user.click(legendButtons[0])
+    fireEvent.pointerLeave(legendButtons[0])
+    fireEvent.blur(legendButtons[0])
+    expect(wheelDots[0]).toHaveClass('is-selected')
+    expect(valueDots[0]).toHaveClass('is-selected')
+    expect(legendButtons[0]).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('keeps value-scale markers at exact value heights for larger same-value clusters', async () => {
+    const user = userEvent.setup()
+    setUrlPalette(['#FF0000', '#00FF00', '#0000FF', '#FFFF00', '#FF00FF', '#00FFFF'])
+    render(<App />)
+    const sidebar = await openInsights(user)
+    const chart = within(sidebar).getByRole('img', { name: /Color wheel and value scale/ })
+    const valueDots = Array.from(chart.querySelectorAll<HTMLElement>('.insights-value-scale__dot'))
+    expect(valueDots).toHaveLength(6)
+    // Six full-value colors stay at the exact 100% height instead of wrapping rows.
+    for (const dot of valueDots) {
+      expect(dot.style.top).toBe('5%')
+    }
+
+    const wheelDots = Array.from(chart.querySelectorAll<HTMLElement>('.insights-wheel__dot'))
+    expect(wheelDots[0].style.left).toBe('50%')
+    expect(wheelDots[0].style.top).toBe('0%')
+    expect(parseFloat(wheelDots[1].style.left)).toBeCloseTo(93.301, 2)
+    expect(parseFloat(wheelDots[1].style.top)).toBeCloseTo(75, 2)
+    expect(parseFloat(wheelDots[2].style.left)).toBeCloseTo(6.699, 2)
+    expect(parseFloat(wheelDots[2].style.top)).toBeCloseTo(75, 2)
+  })
+
   it('flags adjacent advisory, spacing failure, and near-duplicate pairs', async () => {
     const user = userEvent.setup()
     setUrlPalette(['#808080', '#818181', '#000000'], '&harmony=monochromatic&mood=balanced')

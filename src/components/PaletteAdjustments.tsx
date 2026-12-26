@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, RefObject } from 'react'
 import { Info, Lock, RotateCcw, X } from 'lucide-react'
 import {
@@ -210,6 +210,7 @@ export function PaletteAdjustments({
   const mapHeadingId = `${baseId}-map-heading`
   const mapHintId = `${baseId}-map-hint`
   const panelRef = useRef<HTMLElement>(null)
+  const [selectedMapId, setSelectedMapId] = useState<string | null>(null)
 
   const pinnedIds = useMemo(() => new Set(pinnedSwatchIds), [pinnedSwatchIds])
   const mapMarkers = useMemo<ColorMapMarker[]>(
@@ -377,15 +378,25 @@ export function PaletteAdjustments({
               editable={!allLocked}
               onChange={onSwatchColorChange}
               describedBy={mapHintId}
+              selectedId={selectedMapId}
+              onMarkerSelect={setSelectedMapId}
             />
             <p id={mapHintId} className="insights-color-map__note">
               Drag a numbered dot on the wheel to change hue and saturation, or on the value
               scale to change brightness. Arrow keys adjust a focused dot (Shift moves faster).
               Dragged colors stay fixed while sliders move the rest; Reset clears everything.
+              Overlapping colors stack at their exact positions; select a legend entry or dot to
+              bring one to the front.
               {allLocked ? ' All colors are locked.' : ''}
             </p>
           </div>
-          <ColorMapLegend markers={mapMarkers} label="Palette color map values" showStates />
+          <ColorMapLegend
+            markers={mapMarkers}
+            label="Palette color map values"
+            showStates
+            selectedId={selectedMapId}
+            onSelect={setSelectedMapId}
+          />
         </section>
 
         <div className="adjustments-controls">

@@ -45,6 +45,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 | [B-04](#b-04--cross-browser-audit-and-fixes) | Bug | P2 | Done | Cross-browser audit and fixes |
 | [B-05](#b-05--stacked-swatch-move-buttons-point-up-and-down) | Bug | P2 | Done | Stacked swatch move buttons point up and down |
 | [B-06](#b-06--slightly-tighten-rounded-swatch-spacing) | Bug | P2 | Done | Slightly tighten rounded swatch spacing |
+| [B-07](#b-07--exact-color-map-positions-for-overlapping-colors) | Bug | P2 | Done | Exact color-map positions for overlapping colors |
 | [Q-01](#q-01--browser-based-layout-and-interaction-smoke-suite) | Quality | P3 | Exploring | Browser-based layout and interaction smoke suite |
 | [Q-02](#q-02--centralized-versioned-storage-migrations) | Quality | P2 | Done | Centralized versioned storage migrations |
 | [F-14](#f-14--pick-a-new-name-for-the-app) | Feature | P3 | Done | Pick a new name for the app |
@@ -356,7 +357,7 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 **Priority:** P2 · **Status:** Done (2026-12-25)
 
 **Delivered**
-- **Shared editable `ColorMapChart` (`ColorMap.tsx`, `src/lib/colorMap.ts`):** refactored the insights chart into reusable read-only (`role="img"`, static dots) and editable (`role="group"`, stable-ID button dots) modes. Editable dots support Pointer Events with pointer capture, relative wheel/value drag deltas (no pickup jump for collision-nudged dots, preserved hue/saturation while passing through black/center), `.is-dragging` active positioning, locked (`is-locked`) and pinned (`is-pinned`) styling, tooltips/accessibility labels, and keyboard control (wheel arrows hue/saturation; value arrows value + Home/End; Shift = 15, default 5). Pure helpers cover `roundHsv`, wheel pointer vectors, absolute/relative wheel drags, and value-track mapping/clamping. `ColorMapLegend` renders numbered swatches, hex, HSV values, and optional `Locked`/`Edited` state tags.
+- **Shared editable `ColorMapChart` (`ColorMap.tsx`, `src/lib/colorMap.ts`):** refactored the insights chart into reusable read-only (`role="img"`, static dots) and editable (`role="group"`, stable-ID button dots) modes. Editable dots support Pointer Events with pointer capture, relative wheel/value drag deltas (no pickup jump, preserved hue/saturation while passing through black/center), exact dot positions (overlaps stack; see B-07), `.is-dragging` active styling, locked (`is-locked`) and pinned (`is-pinned`) styling, tooltips/accessibility labels, and keyboard control (wheel arrows hue/saturation; value arrows value + Home/End; Shift = 15, default 5). Pure helpers cover `roundHsv`, wheel pointer vectors, absolute/relative wheel drags, and value-track mapping/clamping. `ColorMapLegend` renders numbered swatches, hex, HSV values, and optional `Locked`/`Edited` state tags.
 - **Palette adjustments:** added the editable **Color map** section above the Hue/Saturation/Brightness/Temperature controls. App adjustment draft now includes `adjustmentOverrides` keyed by swatch ID alongside global `offsets`; pure `resolveAdjustedSwatches` resolves locks → override → `adjustColor(offsets)`, and `usePalette.applyAdjustments(offsets, overrides)` commits the combined result in one undo/history step. Individually dragged swatches are pinned: later slider changes move only unpinned colors, while Reset clears offsets and overrides. Locked swatches remain non-interactive and tagged; live preview stays URL/storage/undo-free until Apply; all existing Cancel/Esc/reset behavior applies to overrides too.
 - **Color editor:** added a full-width editable single-color **Color map** section below the preview and above the ramp/channels grid, with wheel/value dot dragging, surface click/drag repositioning, H/S/V readout pills, hint text, and keyboard support. It flows through the existing draft HSV/hex setter so hex input, RGB/HSV controls, preview, ramp selection, dirty state, Reset, and Apply stay in sync, preserving hue/saturation through neutral values across drags.
 - **Coverage/verification:** new `colorMap.test.ts`; updated `adjustments.test.ts`, `AppAdjustments.test.tsx`, and `AppColorEditor.test.tsx` for geometry, dragging, pinning, locks, keyboard/focus, Reset/Cancel/Apply/undo. Verified in Chromium at desktop and 360px mobile widths (no horizontal overflow in the adjustments drawer and color editor; wheel/value drags, pinned slider behavior, background surface clicks, and keyboard edits work in a real browser). README/AGENTS updated.
@@ -419,6 +420,18 @@ Statuses: `Planned`, `Exploring`, `Confirmed` (bug reproduced), `Needs reproduct
 - Reduced rounded-card palette padding and inter-swatch gap from 6px to 4px while keeping the 14px card radius, dense-column layouts, and action/hex/name sizing. Edge-to-edge bars mode remains at `padding: 0; gap: 0` with square corners.
 - Added shared `ROUNDED_PALETTE_GAP = 4` in `src/config.ts`; `Palette` sets `--palette-gap` inline and CSS uses it for both `padding` and `gap`, so drop-indicator edge math and layout share one source of truth.
 - Updated `AppReorder` coverage for the 4px rounded drop-indicator geometry in columns and stacked rows while retaining the bar-mode geometry assertions; README/AGENTS gutter references updated. Verified in a real browser at desktop/mobile widths and with 16-color dense columns; bar mode remains covered by geometry assertions.
+
+---
+
+### B-07 · Exact color-map positions for overlapping colors
+
+**Priority:** P2 · **Status:** Done (2026-12-25)
+
+**Delivered**
+- Removed the wheel collision rosette (`layoutWheelMarkers`) so every swatch dot sits at its exact `hsvWheelPoint(hue, saturation)` coordinate; identical or close colors stack directly on top of each other.
+- Removed value-scale row wrapping (which shifted vertical positions) so every dot sits at its exact `valueTopPercent(value)`; nearby values only fan horizontally, and large same-value clusters keep exact heights.
+- Added selection/raising for overlaps: legend rows are buttons with `aria-pressed`; in Palette adjustments clicking/activating a row selects and raises that color's wheel/value dots (`is-selected`) so a hidden color can be dragged from above the stack, and focusing/tapping dots selects them too. In Palette insights, hovering/focusing/clicking a legend row raises/highlights the matching dots. Selected/dragging z-index rings are distinct from pinned/locked styling.
+- Tests: `AppInsights.test.tsx` asserts exact center coordinates for neutrals, exact cardinal rim coordinates, exact 5%/100% heights for six same-value markers, and legend hover/focus/click raising; `AppAdjustments.test.tsx` asserts exact neutral stacking, exact value heights, legend selection/raise state, and dot focus selection. README/AGENTS updated; verified in Chromium with clustered neutrals and 16-color palettes.
 
 ---
 

@@ -437,6 +437,45 @@ describe('palette adjustments sidebar', () => {
     expect(screen.getByRole('button', { name: 'Unlock color #00FF00' })).toBeInTheDocument()
   })
 
+  it('stacks overlapping colors at exact wheel coordinates and raises a selected legend color', async () => {
+    const user = userEvent.setup()
+    setUrlPalette(['#808080', '#999999', '#AAAAAA'])
+    render(<App />)
+    await user.click(getAdjustmentsTrigger())
+    const panel = getAdjustmentsPanel()
+    const map = within(panel).getByRole('group', { name: /Palette color map/ })
+    const wheelButtons = within(map).getAllByRole('button', { name: /on color wheel/ })
+    const valueButtons = within(map).getAllByRole('button', { name: /on value scale/ })
+    expect(wheelButtons).toHaveLength(3)
+    expect(valueButtons).toHaveLength(3)
+    for (const button of wheelButtons) {
+      expect(button.style.left).toBe('50%')
+      expect(button.style.top).toBe('50%')
+    }
+    // Value heights remain exact (each gray has a distinct value).
+    expect(parseFloat(valueButtons[0].style.top)).toBeCloseTo(49.82, 1)
+    expect(parseFloat(valueButtons[1].style.top)).toBeCloseTo(41, 1)
+    expect(parseFloat(valueButtons[2].style.top)).toBeCloseTo(35, 1)
+
+    const legend = within(panel).getByRole('list', { name: 'Palette color map values' })
+    const legendButtons = within(legend).getAllByRole('button')
+    expect(legendButtons).toHaveLength(3)
+    expect(legendButtons[0]).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(legendButtons[1])
+    expect(legendButtons[1]).toHaveAttribute('aria-pressed', 'true')
+    expect(legendButtons[1].closest('li')).toHaveClass('is-selected')
+    expect(wheelButtons[1]).toHaveClass('is-selected')
+    expect(valueButtons[1]).toHaveClass('is-selected')
+    expect(wheelButtons[0]).not.toHaveClass('is-selected')
+
+    fireEvent.focus(wheelButtons[2])
+    expect(wheelButtons[2]).toHaveClass('is-selected')
+    expect(valueButtons[2]).toHaveClass('is-selected')
+    expect(legendButtons[2]).toHaveAttribute('aria-pressed', 'true')
+    expect(legendButtons[1]).toHaveAttribute('aria-pressed', 'false')
+  })
+
   it('supports keyboard hue/saturation/value editing on map dots', async () => {
     const user = userEvent.setup()
     const original = renderWithPalette(3)

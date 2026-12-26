@@ -35,16 +35,13 @@ interface ColorMapChartProps {
   /** Allow clicking/dragging the wheel/value surface itself (single-color editor). */
   backgroundDrag?: boolean
   describedBy?: string
+  /** Marker whose dots should be raised above overlapping colors. */
+  selectedId?: string | null
+  onMarkerSelect?: (id: string) => void
 }
 
 interface ColorMapProps {
   positions: readonly SwatchHsvInsight[]
-}
-
-interface WheelMarker {
-  marker: ColorMapMarker
-  x: number
-  y: number
 }
 
 interface ValueMarker {
@@ -78,12 +75,9 @@ type DotStyle = CSSProperties & {
   '--ink': string
 }
 
-const WHEEL_MIN_DISTANCE = 9
 const VALUE_TOP = 5
 const VALUE_BOTTOM = 95
 const VALUE_CLUSTER_GAP = 9
-const VALUE_COLUMN_STEP = 25
-const VALUE_ROW_STEP = 8.5
 
 function dotStyle(marker: ColorMapMarker): DotStyle {
   return { '--swatch': marker.hex, '--ink': readableInk(marker.hex) }
@@ -110,50 +104,15 @@ function markerAriaLabel(marker: ColorMapMarker, kind: MarkerKind): string {
   return `${name} on value scale — value ${Math.round(marker.hsv.v)}%`
 }
 
-/**
- * Nudges overlapping wheel dots into a small deterministic rosette so colors
- * with identical (or nearly identical) hue/saturation stay individually visible.
- */
-function layoutWheelMarkers(markers: readonly ColorMapMarker[]): WheelMarker[] {
-  const placed: WheelMarker[] = []
-  for (const marker of markers) {
-    const base = hsvWheelPoint(marker.hsv.h, marker.hsv.s)
-    let chosen = base
-    const collides = (x: number, y: number) =>
-      placed.some((entry) => Math.hypot(entry.x - x, entry.y - y) < WHEEL_MIN_DISTANCE)
-
-    if (collides(base.x, base.y)) {
-      search: for (let ring = 1; ring <= 4; ring += 1) {
-        const radius = ring * WHEEL_MIN_DISTANCE * 0.75
-        const steps = 6
-        for (let step = 0; step < steps; step += 1) {
-          const angle = ((step + ring * 0.5) / steps) * Math.PI * 2
-          const candidate = {
-            x: Math.min(96, Math.max(4, base.x + Math.cos(angle) * radius)),
-            y: Math.min(96, Math.max(4, base.y + Math.sin(angle) * radius)),
-          }
-          if (!collides(candidate.x, candidate.y)) {
-            chosen = candidate
-            break search
-          }
-        }
-      }
-    }
-
-    placed.push({ marker, x: chosen.x, y: chosen.y })
-  }
-  return placed
-}
-
 function valueTopPercent(value: number): number {
   const clamped = Math.min(100, Math.max(0, value))
   return VALUE_BOTTOM - (clamped / 100) * (VALUE_BOTTOM - VALUE_TOP)
 }
 
 /**
- * Places value-scale dots at their value height. Nearby values share a
- * horizontally centered lane cluster; larger clusters wrap into extra rows
- * around the same value level so every number stays readable.
+ * Places every value-scale dot at its exact value height. Dots with nearby
+ * values share the same height and only fan out horizontally (which carries
+ * no value meaning), so overlapping colors stack rather than shifting value.
  */
 function layoutValueMarkers(markers: readonly ColorMapMarker[]): ValueMarker[] {
   const sorted = [...markers].sort((a, b) => a.hsv.v - b.hsv.v || a.id.localeCompare(b.id))
@@ -169,39 +128,15 @@ function layoutValueMarkers(markers: readonly ColorMapMarker[]): ValueMarker[] {
 
   const byId = new Map<string, ValueMarker>()
   for (const cluster of clusters) {
-    const entries = cluster.entries
-    const count = entries.length
-    const rows = count > 4 ? Math.ceil(count / 4) : 1
-    const perRow = Math.ceil(count / rows)
-    const rowOffsets = (row: number) => (row - (rows - 1) / 2) * VALUE_ROW_STEP
-    const raw = entries.map((marker, slot) => {
-      // Higher values take upper rows so row wrapping never inverts value order.
-      const fromTop = count - 1 - slot
-      const row = Math.floor(fromTop / perRow)
-      const slotInRow = fromTop % perRow
-      const rowCount = Math.min(perRow, count - row * perRow)
-      const span = (rowCount - 1) * VALUE_COLUMN_STEP
-      const left = 50 - span / 2 + slotInRow * VALUE_COLUMN_STEP
-      return {
+    const count = cluster.entries.length
+    cluster.entries.forEach((marker, slot) => {
+      const left = count === 1 ? 50 : 8 + (slot / (count - 1)) * 84
+      byId.set(marker.id, {
         marker,
         left,
-        top: valueTopPercent(marker.hsv.v) + rowOffsets(row),
-      }
-    })
-
-    // Keep the whole cluster inside the plot's vertical bounds.
-    const minTop = Math.min(...raw.map((entry) => entry.top))
-    const maxTop = Math.max(...raw.map((entry) => entry.top))
-    let shift = 0
-    if (minTop < VALUE_TOP) shift = VALUE_TOP - minTop
-    else if (maxTop > VALUE_BOTTOM) shift = VALUE_BOTTOM - maxTop
-    for (const entry of raw) {
-      byId.set(entry.marker.id, {
-        marker: entry.marker,
-        left: entry.left,
-        top: entry.top + shift,
+        top: valueTopPercent(marker.hsv.v),
       })
-    }
+    })
   }
   return markers.map((marker) => byId.get(marker.id) as ValueMarker)
 }
@@ -213,16 +148,14 @@ export function ColorMapChart({
   onChange,
   backgroundDrag = false,
   describedBy,
+  selectedId = null,
+  onMarkerSelect,
 }: ColorMapChartProps) {
   const wheelRef = useRef<HTMLDivElement>(null)
   const valuePlotRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<DragState | null>(null)
   const [activeDrag, setActiveDrag] = useState<{ id: string; kind: MarkerKind } | null>(null)
 
-  const wheelLayout = useMemo(
-    () => new Map(layoutWheelMarkers(markers).map((entry) => [entry.marker.id, entry])),
-    [markers],
-  )
   const valueLayout = useMemo(
     () => new Map(layoutValueMarkers(markers).map((entry) => [entry.marker.id, entry])),
     [markers],
@@ -241,6 +174,7 @@ export function ColorMapChart({
   ) => {
     if (!interactive || marker.locked) return
     if (event.pointerType === 'mouse' && event.button !== 0) return
+    onMarkerSelect?.(marker.id)
     event.preventDefault()
     event.stopPropagation()
     try {
@@ -323,6 +257,7 @@ export function ColorMapChart({
     if (event.pointerType === 'mouse' && event.button !== 0) return
     const target = event.target instanceof Element ? event.target : null
     if (target?.closest('.insights-map-dot--interactive')) return
+    onMarkerSelect?.(singleMarker.id)
     event.preventDefault()
     const rect =
       kind === 'wheel'
@@ -446,9 +381,11 @@ export function ColorMapChart({
       kind === 'wheel'
         ? 'insights-map-dot insights-wheel__dot'
         : 'insights-map-dot insights-value-scale__dot'
+    const selected = marker.id === selectedId
     const stateClasses = [
       marker.locked ? 'is-locked' : '',
       marker.pinned && !marker.locked ? 'is-pinned' : '',
+      selected ? 'is-selected' : '',
       active ? 'is-dragging' : '',
     ]
       .filter(Boolean)
@@ -480,6 +417,7 @@ export function ColorMapChart({
         onPointerUp={handleDragEnd}
         onPointerCancel={handleDragEnd}
         onLostPointerCapture={handleDragEnd}
+        onFocus={() => onMarkerSelect?.(marker.id)}
         onKeyDown={(event) => handleMarkerKeyDown(event, marker, kind)}
       >
         {content}
@@ -502,12 +440,7 @@ export function ColorMapChart({
           >
             {markers.map((marker) => {
               const active = activeDrag?.id === marker.id && activeDrag.kind === 'wheel'
-              const layout = wheelLayout.get(marker.id)
-              const point = active
-                ? hsvWheelPoint(marker.hsv.h, marker.hsv.s)
-                : layout
-                  ? { x: layout.x, y: layout.y }
-                  : hsvWheelPoint(marker.hsv.h, marker.hsv.s)
+              const point = hsvWheelPoint(marker.hsv.h, marker.hsv.s)
               return renderDot(marker, 'wheel', point.x, point.y, active)
             })}
           </div>
@@ -532,7 +465,7 @@ export function ColorMapChart({
               const active = activeDrag?.id === marker.id && activeDrag.kind === 'value'
               const layout = valueLayout.get(marker.id)
               const left = layout?.left ?? 50
-              const top = active ? valueTopPercent(marker.hsv.v) : (layout?.top ?? valueTopPercent(marker.hsv.v))
+              const top = layout?.top ?? valueTopPercent(marker.hsv.v)
               return renderDot(marker, 'value', left, top, active)
             })}
           </div>
@@ -547,41 +480,71 @@ interface ColorMapLegendProps {
   markers: readonly ColorMapMarker[]
   label: string
   showStates?: boolean
+  selectedId?: string | null
+  onSelect?: (id: string) => void
+  onHighlight?: (id: string | null) => void
 }
 
-export function ColorMapLegend({ markers, label, showStates = false }: ColorMapLegendProps) {
+export function ColorMapLegend({
+  markers,
+  label,
+  showStates = false,
+  selectedId = null,
+  onSelect,
+  onHighlight,
+}: ColorMapLegendProps) {
   return (
     <ul className="insights-hsv-legend" aria-label={label}>
-      {markers.map((marker) => (
-        <li key={marker.id} className="insights-hsv-legend__item">
-          <span
-            className={`insights-map-dot insights-map-dot--static${
-              marker.locked ? ' is-locked' : ''
-            }${marker.pinned && !marker.locked ? ' is-pinned' : ''}`}
-            style={dotStyle(marker)}
-            aria-hidden="true"
+      {markers.map((marker) => {
+        const selected = marker.id === selectedId
+        return (
+          <li
+            key={marker.id}
+            className={`insights-hsv-legend__item${selected ? ' is-selected' : ''}`}
           >
-            {marker.label ?? ''}
-          </span>
-          <span className="insights-hsv-legend__text">
-            <span className="insights-hsv-legend__hex">
-              {marker.label !== undefined ? (
-                <span className="sr-only">Color {marker.label} </span>
-              ) : null}
-              {marker.hex}
-              {showStates && marker.locked ? (
-                <span className="insights-hsv-legend__tag">Locked</span>
-              ) : null}
-              {showStates && marker.pinned && !marker.locked ? (
-                <span className="insights-hsv-legend__tag">Edited</span>
-              ) : null}
-            </span>
-            <span className="insights-hsv-legend__values">
-              {`H ${Math.round(marker.hsv.h)}° S ${Math.round(marker.hsv.s)}% V ${Math.round(marker.hsv.v)}%`}
-            </span>
-          </span>
-        </li>
-      ))}
+            <button
+              type="button"
+              className="insights-hsv-legend__button"
+              aria-pressed={selected}
+              title={`Bring color ${marker.label ?? marker.hex} to the front`}
+              onClick={() => onSelect?.(marker.id)}
+              onPointerEnter={() => onHighlight?.(marker.id)}
+              onPointerLeave={() => onHighlight?.(null)}
+              onFocus={() => onHighlight?.(marker.id)}
+              onBlur={() => onHighlight?.(null)}
+            >
+              <span
+                className={`insights-map-dot insights-map-dot--static${
+                  marker.locked ? ' is-locked' : ''
+                }${marker.pinned && !marker.locked ? ' is-pinned' : ''}${
+                  selected ? ' is-selected' : ''
+                }`}
+                style={dotStyle(marker)}
+                aria-hidden="true"
+              >
+                {marker.label ?? ''}
+              </span>
+              <span className="insights-hsv-legend__text">
+                <span className="insights-hsv-legend__hex">
+                  {marker.label !== undefined ? (
+                    <span className="sr-only">Color {marker.label} </span>
+                  ) : null}
+                  {marker.hex}
+                  {showStates && marker.locked ? (
+                    <span className="insights-hsv-legend__tag">Locked</span>
+                  ) : null}
+                  {showStates && marker.pinned && !marker.locked ? (
+                    <span className="insights-hsv-legend__tag">Edited</span>
+                  ) : null}
+                </span>
+                <span className="insights-hsv-legend__values">
+                  {`H ${Math.round(marker.hsv.h)}° S ${Math.round(marker.hsv.s)}% V ${Math.round(marker.hsv.v)}%`}
+                </span>
+              </span>
+            </button>
+          </li>
+        )
+      })}
     </ul>
   )
 }
@@ -589,6 +552,8 @@ export function ColorMapLegend({ markers, label, showStates = false }: ColorMapL
 export function ColorMap({ positions }: ColorMapProps) {
   const baseId = useId()
   const headingId = `${baseId}-heading`
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [highlightedId, setHighlightedId] = useState<string | null>(null)
   const markers = useMemo<ColorMapMarker[]>(
     () =>
       positions.map((position) => ({
@@ -604,6 +569,7 @@ export function ColorMap({ positions }: ColorMapProps) {
     [positions],
   )
   const colorWord = positions.length === 1 ? 'color' : 'colors'
+  const raisedId = highlightedId ?? selectedId
 
   return (
     <section className="insights-section" aria-labelledby={headingId}>
@@ -617,15 +583,23 @@ export function ColorMap({ positions }: ColorMapProps) {
       <div className="insights-color-map">
         <ColorMapChart
           markers={markers}
+          selectedId={raisedId}
           label={`Color wheel and value scale for ${positions.length} ${colorWord}. Hue runs clockwise from red at the top, saturation grows from the center, and value runs from black at 0 to white at 100. Details are listed below.`}
         />
         <p className="insights-color-map__note">
           Hue runs clockwise from red at the top; saturation grows from the center. Value runs
-          from black (0) to white (100). Neutrals sit at the center of the wheel.
+          from black (0) to white (100). Neutrals sit at the center of the wheel. Hover or select
+          a legend entry to bring overlapping colors to the front.
         </p>
       </div>
 
-      <ColorMapLegend markers={markers} label="HSV positions" />
+      <ColorMapLegend
+        markers={markers}
+        label="HSV positions"
+        selectedId={raisedId}
+        onSelect={(id) => setSelectedId((current) => (current === id ? null : id))}
+        onHighlight={setHighlightedId}
+      />
     </section>
   )
 }
