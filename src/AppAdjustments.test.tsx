@@ -132,6 +132,12 @@ describe('palette adjustments sidebar', () => {
       within(panel).getByText(/changes are not saved to the URL or local storage until you apply/i),
     ).toBeInTheDocument()
 
+    const hueHint = within(panel).getByText(
+      /Rotates hue in OKLCH at constant OKLCH lightness and chroma/,
+    )
+    expect(hueHint).toHaveTextContent(/HSV saturation\/value can shift with hue/)
+    expect(hueHint).toHaveTextContent(/±180° wraps/)
+
     const hue = within(panel).getByRole('slider', { name: 'Hue' })
     const saturation = within(panel).getByRole('slider', { name: 'Saturation' })
     const brightness = within(panel).getByRole('slider', { name: 'Brightness' })
@@ -142,6 +148,8 @@ describe('palette adjustments sidebar', () => {
     expect(brightness).toHaveAttribute('max', '100')
     expect(temperature).toHaveAttribute('min', '-100')
     expect(hue).toHaveValue('0')
+    expect(hue).toHaveAccessibleDescription(/Rotates hue in OKLCH at constant OKLCH lightness and chroma/)
+    expect(hue).toHaveAttribute('title', hueHint.textContent)
     const hueValue = within(panel).getByRole('spinbutton', { name: 'Hue value' })
     expect(hueValue).toHaveValue(0)
     expect(within(panel).getByRole('button', { name: 'Reset' })).toBeDisabled()

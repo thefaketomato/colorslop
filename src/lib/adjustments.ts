@@ -2,7 +2,11 @@ import { normalizeHex } from './color'
 import { hexToOklch, normalizeHue, oklchToHex, signedAngle } from './oklch'
 
 export interface AdjustmentOffsets {
-  /** Hue rotation in degrees (-180…180); wraps around the color wheel. */
+  /**
+   * Hue rotation in degrees (-180…180); wraps around the color wheel. Rotates
+   * OKLCH hue at constant OKLCH lightness and gamut-mapped chroma, so HSV
+   * saturation/value on the color map can change as hue moves.
+   */
   hue: number
   /** Relative OKLCH chroma scale (-100…100); -100 removes all chroma. */
   saturation: number

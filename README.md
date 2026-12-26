@@ -263,7 +263,7 @@ Above the sliders, the same HSV **Color map** from Palette insights shows every 
 
 | Control | Range | OKLCH behavior |
 | --- | --- | --- |
-| **Hue** | `-180° … +180°` | Rotates every unlocked hue around the color wheel (wraps; ±180° match). |
+| **Hue** | `-180° … +180°` | Rotates OKLCH hue at constant OKLCH lightness and chroma (gamut-mapped to sRGB as needed); wraps, with ±180° matching. HSV saturation/value shown on the color map can shift as hue moves, since HSV coordinates are not proportional to OKLCH `L`/`C`. |
 | **Saturation** | `-100 … +100` | Scales relative chroma (`1 + value/100`; `-100` removes chroma completely). |
 | **Brightness** | `-100 … +100` | Adds `value/100` to OKLCH lightness, clamped to `[0, 1]`; `-100` gives black, `+100` white. |
 | **Temperature** | `-100 (cool) … +100 (warm)` | Warm pulls hues 45% toward yellow-orange (`70°`), cool pulls toward blue-cyan (`220°`), and both gently boost chroma by up to 25% before gamut mapping. Neutral colors (zero chroma) stay neutral. |

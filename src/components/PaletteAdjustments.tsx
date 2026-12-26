@@ -46,7 +46,7 @@ const CONTROLS: readonly AdjustmentControl[] = [
   {
     key: 'hue',
     label: 'Hue',
-    hint: 'Rotate hues around the color wheel; ±180° wraps.',
+    hint: 'Rotates hue in OKLCH at constant OKLCH lightness and chroma (gamut-mapped as needed); ±180° wraps. HSV saturation/value can shift with hue.',
   },
   {
     key: 'saturation',
@@ -451,6 +451,7 @@ export function PaletteAdjustments({
                   disabled={allLocked}
                   aria-valuetext={adjustmentValueText(control.key, value)}
                   aria-describedby={hintId}
+                  title={control.hint}
                   onChange={(event) => {
                     const next = Number(event.target.value)
                     onChange({ ...offsets, [control.key]: next })
